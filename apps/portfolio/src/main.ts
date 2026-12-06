@@ -343,6 +343,7 @@ async function bootstrap(): Promise<void> {
     });
 
     for (const bench of CATOPTRIC_BENCHES) {
+      const isFluid = bench.id === 'optics-fluid';
       const nodeId = canvas.addNode({
         x: bench.x,
         y: bench.y,
@@ -353,34 +354,37 @@ async function bootstrap(): Promise<void> {
         interactive: true,
         color: bench.color,
         cornerRadius: 0,
-        borderWidth: 1.5,
+        borderWidth: isFluid ? 1.2 : 1.5,
         chamberId: 2,
       });
       catoptricByNodeId.set(nodeId, bench);
       nodeIdByCatoptricId.set(bench.id, nodeId);
 
-      // WASM-computed exact anamorphosis grid & optical reflection rays below the mirror
-      canvas.addProcedural({
-        kind: bench.proceduralKind,
-        x: bench.x,
-        y: -132,
-        z: -1020,
-        scale: 110,
-        detail: 6,
-        thickness: 1.3,
-        color: bench.proceduralColor,
-        focalZ: -1050,
-        groupId: 2,
-      });
+      // WASM-computed exact anamorphosis grid & optical reflection rays flanking lower fluid basin
+      if (bench.proceduralKind && bench.proceduralColor) {
+        canvas.addProcedural({
+          kind: bench.proceduralKind,
+          x: bench.x < 0 ? -185 : 185,
+          y: -126,
+          z: -1020,
+          scale: 96,
+          detail: 6,
+          thickness: 1.3,
+          color: bench.proceduralColor,
+          focalZ: -1050,
+          groupId: 2,
+        });
+      }
 
-      const labelW = estimateBitpackWidth(bench.label, 7.4, 0.05);
+      const labelFontSize = isFluid ? 7.0 : 7.4;
+      const labelW = estimateBitpackWidth(bench.label, labelFontSize, 0.05);
       canvas.addText({
         text: bench.label,
         x: bench.x - labelW * 0.5,
-        y: bench.y - bench.height * 0.5 - 14,
+        y: isFluid ? -182 : bench.y - bench.height * 0.5 - 14,
         z: bench.z + 0.5,
         mode: 'bitpack-u32',
-        fontSize: 7.4,
+        fontSize: labelFontSize,
         color: bench.color,
         focalZ: bench.z,
         letterSpacing: 0.05,

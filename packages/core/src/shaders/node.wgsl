@@ -45,11 +45,13 @@ const NODE_KIND_HOPF_MANIFOLD: u32 = 8u;
 const NODE_KIND_DROSTE_CONFORMAL: u32 = 9u;
 const NODE_KIND_LOOP_BLINN_BEZIER: u32 = 10u;
 const NODE_KIND_LOOKING_GLASS: u32 = 11u;
+const NODE_KIND_FLUID_RAYTRACE: u32 = 12u;
 
 @group(0) @binding(0) var<uniform> camera: CameraUniform;
 @group(0) @binding(1) var<uniform> fx: FxUniform;
 @group(1) @binding(0) var<storage, read> nodes: array<NodeGpu>;
 @group(1) @binding(1) var<storage, read> visible_indices: array<u32>;
+@group(1) @binding(2) var<storage, read> fluid_state: array<vec2<f32>>;
 
 fn apply_thurston_metric(world_pos: vec3<f32>) -> vec3<f32> {
     let metric_mode = fx.fx_flags.w;
@@ -1087,6 +1089,254 @@ fn eval_looking_glass(
     return vec4<f32>(rgb, 0.96);
 }
 
+fn sample_fluid_h(ix: i32, iy: i32) -> f32 {
+    let cx = clamp(ix, 0, 63);
+    let cy = clamp(iy, 0, 63);
+    return fluid_state[u32(cy) * 64u + u32(cx)].x;
+}
+
+fn sample_fluid_field(xz: vec2<f32>) -> vec4<f32> {
+    let g = clamp((xz / 0.85 * 0.5 + 0.5) * 63.0, vec2<f32>(1.0), vec2<f32>(62.0));
+    let x0 = i32(floor(g.x));
+    let y0 = i32(floor(g.y));
+    let f = fract(g);
+
+    let h00 = sample_fluid_h(x0, y0);
+    let h10 = sample_fluid_h(x0 + 1, y0);
+    let h01 = sample_fluid_h(x0, y0 + 1);
+    let h11 = sample_fluid_h(x0 + 1, y0 + 1);
+
+    let h = mix(mix(h00, h10, f.x), mix(h01, h11, f.x), f.y);
+    let dhx = (sample_fluid_h(x0 + 1, y0) - sample_fluid_h(x0 - 1, y0)) * 0.5;
+    let dhz = (sample_fluid_h(x0, y0 + 1) - sample_fluid_h(x0, y0 - 1)) * 0.5;
+    let lap = sample_fluid_h(x0 - 1, y0)
+            + sample_fluid_h(x0 + 1, y0)
+            + sample_fluid_h(x0, y0 - 1)
+            + sample_fluid_h(x0, y0 + 1)
+            - 4.0 * h00;
+
+    return vec4<f32>(h, dhx, dhz, lap);
+}
+
+fn intersect_sphere_analytic(ro: vec3<f32>, rd: vec3<f32>, center: vec3<f32>, radius: f32) -> f32 {
+    let oc = ro - center;
+    let b = dot(oc, rd);
+    let c = dot(oc, oc) - radius * radius;
+    let disc = b * b - c;
+    if (disc < 0.0) {
+        return -1.0;
+    }
+    let s = sqrt(disc);
+    let t0 = -b - s;
+    if (t0 > 0.001) {
+        return t0;
+    }
+    let t1 = -b + s;
+    if (t1 > 0.001) {
+        return t1;
+    }
+    return -1.0;
+}
+
+fn eval_studio_env(rd: vec3<f32>, is_paper: bool, accent: vec3<f32>) -> vec3<f32> {
+    let up_t = clamp(rd.y * 0.5 + 0.5, 0.0, 1.0);
+    let softbox_a = smoothstep(0.62, 0.90, dot(rd, normalize(vec3<f32>(0.55, 0.78, 0.32))));
+    let softbox_b = smoothstep(0.76, 0.96, dot(rd, normalize(vec3<f32>(-0.68, 0.52, -0.45))));
+    let horizon = 1.0 - smoothstep(0.0, 0.14, abs(rd.y));
+
+    if (is_paper) {
+        let base = mix(vec3<f32>(0.10, 0.10, 0.095), vec3<f32>(0.24, 0.24, 0.23), up_t);
+        let paper_panel = vec3<f32>(0.949, 0.937, 0.914);
+        let orange_accent = vec3<f32>(0.839, 0.184, 0.0);
+        return base + paper_panel * (softbox_a * 0.72 + horizon * 0.25) + orange_accent * (softbox_b * 0.55);
+    }
+
+    let dark_sky = mix(vec3<f32>(0.015, 0.024, 0.048), vec3<f32>(0.08, 0.16, 0.28), up_t);
+    let cyan = mix(vec3<f32>(0.22, 0.94, 1.0), accent, 0.35);
+    return dark_sky + cyan * (softbox_a * 0.65 + horizon * 0.22) + vec3<f32>(0.96, 0.44, 0.86) * (softbox_b * 0.45);
+}
+
+fn eval_caustic_basin_floor(hit_xz: vec2<f32>, is_paper: bool, accent: vec3<f32>) -> vec3<f32> {
+    let field = sample_fluid_field(hit_xz);
+    let caustic = pow(clamp(-field.w * 8.5 + 0.15, 0.0, 1.4), 1.6);
+
+    let g = abs(fract(hit_xz * 4.70588 + 0.5) - 0.5);
+    let grid_line = 1.0 - smoothstep(0.018, 0.055, min(g.x, g.y));
+    let rim_fade = 1.0 - smoothstep(0.78, 0.86, max(abs(hit_xz.x), abs(hit_xz.y)));
+
+    if (is_paper) {
+        let charcoal = vec3<f32>(0.102, 0.102, 0.098);
+        let cobalt = vec3<f32>(0.0, 0.267, 0.80);
+        let paper_white = vec3<f32>(0.949, 0.937, 0.914);
+        var col = charcoal + cobalt * (grid_line * 0.36);
+        col = col + mix(cobalt, paper_white, 0.75) * (caustic * 0.95);
+        return col * mix(0.45, 1.0, rim_fade);
+    }
+
+    let tank_floor = vec3<f32>(0.02, 0.036, 0.072);
+    let cyan = mix(vec3<f32>(0.22, 0.94, 1.0), accent, 0.3);
+    var col = tank_floor + cyan * (grid_line * 0.28 + caustic * 0.95);
+    return col * mix(0.45, 1.0, rim_fade);
+}
+
+fn shade_fluid_surface(
+    p: vec3<f32>,
+    rd: vec3<f32>,
+    sphere_c: vec3<f32>,
+    sphere_r: f32,
+    is_paper: bool,
+    accent: vec3<f32>,
+) -> vec3<f32> {
+    let field = sample_fluid_field(p.xz);
+    let n_wat = normalize(vec3<f32>(-field.y * 2.2, 1.0, -field.z * 2.2));
+    let fresnel = 0.02 + 0.98 * pow(1.0 - max(dot(n_wat, -rd), 0.0), 5.0);
+
+    // 1-bounce reflection ray from water surface (reflects floating sphere + studio)
+    let refl_dir = reflect(rd, n_wat);
+    var refl_col = eval_studio_env(refl_dir, is_paper, accent);
+    let t_r_sph = intersect_sphere_analytic(p + n_wat * 0.002, refl_dir, sphere_c, sphere_r);
+    if (t_r_sph > 0.0) {
+        let sp = p + n_wat * 0.002 + refl_dir * t_r_sph;
+        let sn = normalize(sp - sphere_c);
+        let sfres = 0.04 + 0.96 * pow(1.0 - max(dot(sn, -refl_dir), 0.0), 4.0);
+        let s_env = eval_studio_env(reflect(refl_dir, sn), is_paper, accent);
+        let key_d = normalize(vec3<f32>(0.6, 0.85, 0.5));
+        let spec_s = pow(max(dot(sn, normalize(key_d - refl_dir)), 0.0), 48.0);
+        let hi_col = select(vec3<f32>(0.3, 0.95, 1.0), vec3<f32>(0.839, 0.184, 0.0), is_paper);
+        refl_col = mix(s_env * 0.55, s_env, sfres) + hi_col * (spec_s * 0.95);
+    }
+
+    // Snell refraction (IOR 1.333) onto submerged drafting floor at y = -0.34
+    let eta_air_water = 0.7501875;
+    let refr_dir = refract(rd, n_wat, eta_air_water);
+    let refr_safe = select(refl_dir, refr_dir, dot(refr_dir, refr_dir) > 0.001);
+    let t_floor = (-0.34 - p.y) / min(refr_safe.y, -0.08);
+    let floor_xz = p.xz + refr_safe.xz * t_floor;
+    let floor_col = eval_caustic_basin_floor(floor_xz, is_paper, accent);
+
+    let absorb_coeff = select(
+        vec3<f32>(1.55, 0.52, 0.18),
+        vec3<f32>(1.75, 0.98, 0.20),
+        is_paper,
+    );
+    let water_trans = exp(-absorb_coeff * clamp(t_floor, 0.1, 1.2) * 1.45);
+    let water_tint = select(vec3<f32>(0.04, 0.22, 0.36), vec3<f32>(0.0, 0.267, 0.80), is_paper);
+    let refr_col = floor_col * water_trans + water_tint * (0.28 * (1.0 - water_trans.r));
+
+    let light_dir = normalize(vec3<f32>(0.55, 0.82, 0.45));
+    let half_v = normalize(light_dir - rd);
+    let spec = pow(max(dot(n_wat, half_v), 0.0), 96.0);
+    let spec_col = select(vec3<f32>(0.78, 0.98, 1.0), vec3<f32>(0.949, 0.937, 0.914), is_paper);
+
+    let edge_d = max(abs(p.x), abs(p.z));
+    let rim_line = 1.0 - smoothstep(0.008, 0.025, abs(edge_d - 0.84));
+    let rim_col = select(vec3<f32>(0.24, 0.94, 1.0), vec3<f32>(0.949, 0.937, 0.914), is_paper);
+
+    return mix(refr_col, refl_col, clamp(fresnel * 1.15, 0.04, 0.92))
+        + spec_col * (spec * 0.85)
+        + rim_col * (rim_line * 0.45);
+}
+
+fn eval_fluid_raytrace(
+    uv_aspect: vec2<f32>,
+    parallax: vec2<f32>,
+    time: f32,
+    accent: vec3<f32>,
+    theme_invert: f32,
+) -> vec4<f32> {
+    let is_paper = theme_invert < 0.5;
+    let orbit_yaw = fx.inspect_params.x;
+    let orbit_pitch = clamp(fx.inspect_params.y, -0.55, 0.95);
+
+    let look_at = vec3<f32>(0.0, 0.04, 0.0);
+    let ro_base = vec3<f32>(parallax.x * 0.16, 0.96 + parallax.y * 0.08, 1.88);
+    let ro = look_at + orbit_vec3(ro_base - look_at, orbit_yaw, orbit_pitch);
+    let fwd = normalize(look_at - ro);
+    let up_ref = select(vec3<f32>(0.0, 1.0, 0.0), vec3<f32>(0.0, 0.0, -1.0), abs(fwd.y) > 0.92);
+    let right = normalize(cross(fwd, up_ref));
+    let up = cross(right, fwd);
+    let rd = normalize(fwd * 1.68 + right * uv_aspect.x + up * uv_aspect.y);
+
+    let sphere_c = vec3<f32>(0.0, 0.28 + 0.035 * sin(time * 1.7), 0.0);
+    let sphere_r = 0.24;
+
+    let t_sph = intersect_sphere_analytic(ro, rd, sphere_c, sphere_r);
+
+    var t_wat = -1.0;
+    if (abs(rd.y) > 0.0001) {
+        let t_plane = -ro.y / rd.y;
+        if (t_plane > 0.001) {
+            let hw = ro + rd * t_plane;
+            if (abs(hw.x) <= 0.85 && abs(hw.z) <= 0.85) {
+                t_wat = t_plane;
+            }
+        }
+    }
+
+    let bg = select(vec3<f32>(0.022, 0.032, 0.062), vec3<f32>(0.10, 0.10, 0.095), is_paper);
+    var rgb = bg;
+
+    if (t_sph > 0.0 && (t_wat < 0.0 || t_sph < t_wat)) {
+        // Floating reflective/refractive glass-chrome sphere
+        let p = ro + rd * t_sph;
+        let n = normalize(p - sphere_c);
+        let fresnel = 0.08 + 0.92 * pow(1.0 - max(dot(n, -rd), 0.0), 4.2);
+
+        // 1-bounce reflection onto fluid basin or studio environment
+        let r_dir = reflect(rd, n);
+        var refl_col = eval_studio_env(r_dir, is_paper, accent);
+        if (r_dir.y < -0.001) {
+            let t_rw = -p.y / r_dir.y;
+            if (t_rw > 0.0) {
+                let rw_hit = p + r_dir * t_rw;
+                if (abs(rw_hit.x) <= 0.85 && abs(rw_hit.z) <= 0.85) {
+                    refl_col = shade_fluid_surface(rw_hit, r_dir, sphere_c, sphere_r, is_paper, accent);
+                }
+            }
+        }
+
+        // Snell refraction (IOR 1.45) through glass sphere onto fluid/basin
+        let eta_in = 1.0 / 1.45;
+        let t_dir1 = refract(rd, n, eta_in);
+        var refr_col = eval_studio_env(rd, is_paper, accent);
+        if (dot(t_dir1, t_dir1) > 0.001) {
+            let p_exit = p + t_dir1 * max(0.01, -2.0 * dot(p - sphere_c, t_dir1));
+            let n_exit = -normalize(p_exit - sphere_c);
+            let t_dir2_raw = refract(t_dir1, n_exit, 1.45);
+            let t_dir2 = select(t_dir1, t_dir2_raw, dot(t_dir2_raw, t_dir2_raw) > 0.001);
+            if (t_dir2.y < -0.001) {
+                let t_tw = -p_exit.y / t_dir2.y;
+                if (t_tw > 0.0) {
+                    let tw_hit = p_exit + t_dir2 * t_tw;
+                    if (abs(tw_hit.x) <= 0.85 && abs(tw_hit.z) <= 0.85) {
+                        refr_col = shade_fluid_surface(tw_hit, t_dir2, sphere_c, sphere_r, is_paper, accent);
+                    }
+                }
+            } else {
+                refr_col = eval_studio_env(t_dir2, is_paper, accent);
+            }
+        }
+
+        let key_dir = normalize(vec3<f32>(0.55, 0.85, 0.45));
+        let spec = pow(max(dot(n, normalize(key_dir - rd)), 0.0), 72.0);
+        let hi_col = select(vec3<f32>(0.30, 0.96, 1.0), vec3<f32>(0.839, 0.184, 0.0), is_paper);
+        let rim = pow(1.0 - max(dot(n, -rd), 0.0), 3.0);
+        rgb = mix(refr_col, refl_col, clamp(fresnel, 0.12, 0.94))
+            + hi_col * (spec * 0.95 + rim * 0.38);
+    } else if (t_wat > 0.0) {
+        let p_wat = ro + rd * t_wat;
+        rgb = shade_fluid_surface(p_wat, rd, sphere_c, sphere_r, is_paper, accent);
+    } else {
+        // Subtle horizon/ground drafting vignette around basin
+        let grid_bg = abs(fract(uv_aspect * 4.0) - 0.5);
+        let bg_lines = (1.0 - smoothstep(0.015, 0.04, min(grid_bg.x, grid_bg.y))) * 0.08;
+        let line_col = select(vec3<f32>(0.22, 0.94, 1.0), vec3<f32>(0.949, 0.937, 0.914), is_paper);
+        rgb = bg + line_col * bg_lines;
+    }
+
+    return vec4<f32>(rgb, 0.97);
+}
+
 fn grade_paper_print_plate(rgb: vec3<f32>) -> vec3<f32> {
     let ground = vec3<f32>(0.10, 0.10, 0.095);
     let paper_white = vec3<f32>(0.949, 0.937, 0.914);
@@ -1189,10 +1439,14 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         let res = eval_looking_glass(uv_aspect, in.world_z_rel, camera.camera_pos.z, camera.planes_vel_time.w, in.color.rgb);
         base_rgb = res.rgb;
         base_alpha = res.a;
+    } else if (kind == NODE_KIND_FLUID_RAYTRACE) {
+        let res = eval_fluid_raytrace(uv_aspect, in.parallax, camera.planes_vel_time.w, in.color.rgb, theme_invert);
+        base_rgb = res.rgb;
+        base_alpha = res.a;
     }
 
     // Cohesive architectural print plates in Paper mode (warm charcoal ground + #F2EFE9/#D62F00/#0044CC)
-    if (theme_invert < 0.5 && kind != NODE_KIND_STANDARD && kind != NODE_KIND_SDF_PORTAL) {
+    if (theme_invert < 0.5 && kind != NODE_KIND_STANDARD && kind != NODE_KIND_SDF_PORTAL && kind != NODE_KIND_FLUID_RAYTRACE) {
         base_rgb = grade_paper_print_plate(base_rgb);
     }
 

@@ -17,7 +17,8 @@ export type NodeShaderKind =
   | 'hopf-manifold'
   | 'droste-conformal'
   | 'loop-blinn-bezier'
-  | 'looking-glass';
+  | 'looking-glass'
+  | 'fluid-raytrace';
 export type ProceduralKind =
   | 'lorenz'
   | 'thomas'

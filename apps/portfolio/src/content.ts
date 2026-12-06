@@ -67,9 +67,9 @@ export interface HyperspaceBenchSpec {
 }
 
 export interface CatoptricBenchSpec {
-  id: 'optics-cylinder' | 'optics-cone';
-  shaderKind: 'catoptric-cylinder' | 'catoptric-cone';
-  proceduralKind: 'cylindrical-anamorph' | 'conical-anamorph';
+  id: 'optics-cylinder' | 'optics-cone' | 'optics-fluid';
+  shaderKind: 'catoptric-cylinder' | 'catoptric-cone' | 'fluid-raytrace';
+  proceduralKind?: 'cylindrical-anamorph' | 'conical-anamorph';
   label: string;
   title: string;
   kicker: string;
@@ -79,7 +79,7 @@ export interface CatoptricBenchSpec {
   width: number;
   height: number;
   color: RGBA;
-  proceduralColor: RGBA;
+  proceduralColor?: RGBA;
   summary: string;
   metrics: Array<{ label: string; value: string }>;
   codeSnippet: string;
@@ -179,7 +179,7 @@ export const WAYPOINTS: readonly WaypointSpec[] = [
     title: 'Chamber 2 — Catoptric Anamorphosis Optics Lab',
     z: -1050,
     summary:
-      'Real-time raytraced cylindrical, conical, and spherical mirror anamorphosis demonstrating exact Hunt, Nickel & Gigault (AJP 2000) and Rausch (Bridges 2012) reflection bijections.',
+      'Real-time raytraced cylindrical, conical, and spherical mirror anamorphosis (Hunt et al. 2000; Rausch 2012) paired with a live 64×64 GPU shallow-water fluid compute + 1-bounce Fresnel/Snell raytracing basin.',
   },
   {
     id: 'strata',
@@ -304,6 +304,33 @@ r = d - 2.0 * dot(d, n) * n;
 // r1 < r2 => r_base(r1) > r_base(r2) (inside-out radial inversion)`,
     citations:
       'J. L. Hunt, B. G. Nickel & C. Gigault, "Anamorphic images", American Journal of Physics 68(3), 232–237 (2000); Bridges Mathematical Art Archive.',
+  },
+  {
+    id: 'optics-fluid',
+    shaderKind: 'fluid-raytrace',
+    label: 'FLUID // 64X64 WAVE + SNELL RT',
+    title: 'GPU FLUID + SNELL RAYTRACER',
+    kicker: 'CHAMBER 02 // OPTICS LAB',
+    x: 0,
+    y: -112,
+    z: -1050,
+    width: 215,
+    height: 126,
+    color: [0.0, 0.27, 0.8, 0.98],
+    summary:
+      '64×64 Shallow-Water Compute + 1-Bounce Fresnel/Snell raytracer. Two 32 KB GPU ping-pong storage buffers advance capillary & Sonar Ping ripples with zero CPU cost, while an analytic raytracer computes 1-bounce Fresnel reflection and Snell refraction off a floating glass sphere and submerged caustic basin floor. Drag canvas to orbit 3D · Press Space (Sonar Ping) to drop a ripple.',
+    metrics: [
+      { label: 'Grid', value: '64×64 (32 KB ping-pong)' },
+      { label: 'Optics', value: 'Water IOR: 1.333 · Glass IOR: 1.45' },
+      { label: 'CPU Cost', value: '0.00 ms/frame' },
+    ],
+    codeSnippet: `// Shallow-Water Wave Compute + Snell / Schlick Fresnel Raytrace
+// ∂²h/∂t² = c²∇²h   (64x64 ping-pong, damping = 0.985)
+// n₁ sin θ₁ = n₂ sin θ₂   (Water IOR 1.333, Glass Sphere IOR 1.45)
+let lap = h_xm + h_xp + h_ym + h_yp - 4.0 * h_c;
+vel = (vel + lap * 0.16 + impulse) * 0.985;`,
+    citations:
+      'Drag canvas to orbit 3D · Press Space (Sonar Ping) to drop a ripple.',
   },
 ];
 

@@ -6,11 +6,14 @@ use wgpu::util::DeviceExt;
 
 use crate::types::{
     BitpackGlyphGpu, CameraUniform, DrawIndirectArgs, FxUniform, NodeGpu, RenderFrameStats,
-    StrokeGpu, NODE_FLAG_PORTAL,
+    StrokeGpu, NODE_FLAG_PORTAL, NODE_KIND_FLUID_RAYTRACE, NODE_KIND_MASK, NODE_KIND_SHIFT,
 };
 
 const CULL_WORKGROUP_SIZE: u32 = 64;
 const VORTEX_PARTICLE_COUNT: u32 = 2048;
+const FLUID_GRID_SIZE: u32 = 64;
+const FLUID_WORKGROUP_SIZE: u32 = 8;
+const FLUID_CELL_COUNT: usize = (FLUID_GRID_SIZE * FLUID_GRID_SIZE) as usize;
 const INITIAL_CAPACITY: usize = 64;
 const STAGING_RING_SIZE: usize = 3;
 
@@ -69,10 +72,17 @@ pub struct Renderer {
     vortex_render_pipeline: wgpu::RenderPipeline,
     vortex_render_bind_group: wgpu::BindGroup,
 
+    // GPU-only 64x64 shallow-water fluid compute ping-pong
+    fluid_compute_pipeline: wgpu::ComputePipeline,
+    fluid_buffers: [wgpu::Buffer; 2],
+    fluid_compute_bgs: [wgpu::BindGroup; 2],
+    fluid_ping: usize,
+    has_fluid_nodes: bool,
+
     // Node render pipeline & buffers
     node_pipeline: wgpu::RenderPipeline,
     node_bind_group_layout: wgpu::BindGroupLayout,
-    node_bind_group: wgpu::BindGroup,
+    node_bind_groups: [wgpu::BindGroup; 2],
     node_buffer: wgpu::Buffer,
     node_capacity: usize,
     node_count: u32,
@@ -452,6 +462,68 @@ impl Renderer {
             wgpu::DepthBiasState::default(),
         );
 
+        // GPU-only 64x64 Shallow-Water Fluid Compute Ping-Pong (4096 cells * 8B = 32 KB each)
+        let fluid_zero = vec![0u8; FLUID_CELL_COUNT * 8];
+        let fluid_buffers = [
+            device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("z-canvas-fluid-0"),
+                contents: &fluid_zero,
+                usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+            }),
+            device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("z-canvas-fluid-1"),
+                contents: &fluid_zero,
+                usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+            }),
+        ];
+        let fluid_compute_bgl =
+            device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                label: Some("z-canvas-fluid-compute-bgl"),
+                entries: &[
+                    storage_read_entry(0, wgpu::ShaderStages::COMPUTE),
+                    storage_rw_entry(1, wgpu::ShaderStages::COMPUTE),
+                ],
+            });
+        let fluid_compute_bgs = [
+            create_fluid_compute_bind_group(
+                &device,
+                &fluid_compute_bgl,
+                &fluid_buffers[0],
+                &fluid_buffers[1],
+                "z-canvas-fluid-compute-bg-0",
+            ),
+            create_fluid_compute_bind_group(
+                &device,
+                &fluid_compute_bgl,
+                &fluid_buffers[1],
+                &fluid_buffers[0],
+                "z-canvas-fluid-compute-bg-1",
+            ),
+        ];
+        let fluid_compute_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("fluid_compute.wgsl"),
+            source: wgpu::ShaderSource::Wgsl(
+                include_str!("../shaders/fluid_compute.wgsl").into(),
+            ),
+        });
+        let fluid_compute_pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("z-canvas-fluid-compute-pl"),
+            bind_group_layouts: &[
+                Some(&camera_bind_group_layout),
+                Some(&fluid_compute_bgl),
+            ],
+            immediate_size: 0,
+        });
+        let fluid_compute_pipeline =
+            device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                label: Some("z-canvas-fluid-compute-pipeline"),
+                layout: Some(&fluid_compute_pl),
+                module: &fluid_compute_shader,
+                entry_point: Some("main"),
+                compilation_options: Default::default(),
+                cache: None,
+            });
+
         // Node Render Pipeline
         let node_bind_group_layout =
             device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -459,13 +531,15 @@ impl Renderer {
                 entries: &[
                     storage_read_entry(0, wgpu::ShaderStages::VERTEX),
                     storage_read_entry(1, wgpu::ShaderStages::VERTEX),
+                    storage_read_entry(2, wgpu::ShaderStages::FRAGMENT),
                 ],
             });
-        let node_bind_group = create_node_bind_group(
+        let node_bind_groups = create_node_bind_groups(
             &device,
             &node_bind_group_layout,
             &node_buffer,
             &visible_indices_buffer,
+            &fluid_buffers,
         );
 
         let node_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -636,9 +710,14 @@ impl Renderer {
             vortex_compute_bind_group,
             vortex_render_pipeline,
             vortex_render_bind_group,
+            fluid_compute_pipeline,
+            fluid_buffers,
+            fluid_compute_bgs,
+            fluid_ping: 0,
+            has_fluid_nodes: false,
             node_pipeline,
             node_bind_group_layout,
-            node_bind_group,
+            node_bind_groups,
             node_buffer,
             node_capacity: INITIAL_CAPACITY,
             node_count: 0,
@@ -685,6 +764,10 @@ impl Renderer {
         self.has_portal_nodes = nodes
             .iter()
             .any(|n| (n.size_rot_flags[3].to_bits() & NODE_FLAG_PORTAL) != 0);
+        self.has_fluid_nodes = nodes.iter().any(|n| {
+            ((n.size_rot_flags[3].to_bits() & NODE_KIND_MASK) >> NODE_KIND_SHIFT)
+                == NODE_KIND_FLUID_RAYTRACE
+        });
         if nodes.len() > self.node_capacity {
             let new_cap = nodes.len().next_power_of_two().max(INITIAL_CAPACITY);
             self.node_buffer =
@@ -703,11 +786,12 @@ impl Renderer {
                 &self.indirect_buffer,
                 &self.cull_params_buffer,
             );
-            self.node_bind_group = create_node_bind_group(
+            self.node_bind_groups = create_node_bind_groups(
                 &self.device,
                 &self.node_bind_group_layout,
                 &self.node_buffer,
                 &self.visible_indices_buffer,
+                &self.fluid_buffers,
             );
         }
 
@@ -838,8 +922,8 @@ impl Renderer {
                 label: Some("z-canvas-frame-encoder"),
             });
 
-        // Step 2: Compute passes (frustum culling + optional curl-vortex particle advection)
-        if self.node_count > 0 || self.vortex_enabled {
+        // Step 2: Compute passes (frustum culling + optional curl-vortex + optional fluid wave step)
+        if self.node_count > 0 || self.vortex_enabled || self.has_fluid_nodes {
             let mut cpass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
                 label: Some("z-canvas-compute-pass"),
                 timestamp_writes: None,
@@ -857,6 +941,14 @@ impl Renderer {
                 cpass.set_bind_group(1, &self.vortex_compute_bind_group, &[]);
                 let groups = (VORTEX_PARTICLE_COUNT + CULL_WORKGROUP_SIZE - 1) / CULL_WORKGROUP_SIZE;
                 cpass.dispatch_workgroups(groups, 1, 1);
+            }
+            if self.has_fluid_nodes {
+                cpass.set_pipeline(&self.fluid_compute_pipeline);
+                cpass.set_bind_group(0, &self.camera_bind_group, &[]);
+                cpass.set_bind_group(1, &self.fluid_compute_bgs[self.fluid_ping], &[]);
+                let groups = FLUID_GRID_SIZE / FLUID_WORKGROUP_SIZE;
+                cpass.dispatch_workgroups(groups, groups, 1);
+                self.fluid_ping ^= 1;
             }
         }
 
@@ -896,9 +988,10 @@ impl Renderer {
             });
 
             if self.node_count > 0 {
+                let active_node_bg = &self.node_bind_groups[self.fluid_ping];
                 rpass.set_pipeline(&self.node_pipeline);
                 rpass.set_bind_group(0, &self.camera_bind_group, &[]);
-                rpass.set_bind_group(1, &self.node_bind_group, &[]);
+                rpass.set_bind_group(1, active_node_bg, &[]);
                 rpass.draw_indirect(&self.indirect_buffer, 0);
                 draw_calls += 1;
 
@@ -906,7 +999,7 @@ impl Renderer {
                     rpass.set_stencil_reference(1);
                     rpass.set_pipeline(&self.portal_mask_pipeline);
                     rpass.set_bind_group(0, &self.camera_bind_group, &[]);
-                    rpass.set_bind_group(1, &self.node_bind_group, &[]);
+                    rpass.set_bind_group(1, active_node_bg, &[]);
                     rpass.draw_indirect(&self.indirect_buffer, 0);
                     draw_calls += 1;
 
@@ -1160,26 +1253,74 @@ fn create_cull_bind_group(
     })
 }
 
-fn create_node_bind_group(
+fn create_fluid_compute_bind_group(
     device: &wgpu::Device,
     layout: &wgpu::BindGroupLayout,
-    node_buffer: &wgpu::Buffer,
-    visible_indices_buffer: &wgpu::Buffer,
+    fluid_in: &wgpu::Buffer,
+    fluid_out: &wgpu::Buffer,
+    label: &str,
 ) -> wgpu::BindGroup {
     device.create_bind_group(&wgpu::BindGroupDescriptor {
-        label: Some("z-canvas-node-bg"),
+        label: Some(label),
         layout,
         entries: &[
             wgpu::BindGroupEntry {
                 binding: 0,
-                resource: node_buffer.as_entire_binding(),
+                resource: fluid_in.as_entire_binding(),
             },
             wgpu::BindGroupEntry {
                 binding: 1,
-                resource: visible_indices_buffer.as_entire_binding(),
+                resource: fluid_out.as_entire_binding(),
             },
         ],
     })
+}
+
+fn create_node_bind_groups(
+    device: &wgpu::Device,
+    layout: &wgpu::BindGroupLayout,
+    node_buffer: &wgpu::Buffer,
+    visible_indices_buffer: &wgpu::Buffer,
+    fluid_buffers: &[wgpu::Buffer; 2],
+) -> [wgpu::BindGroup; 2] {
+    [
+        device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("z-canvas-node-bg-0"),
+            layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: node_buffer.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: visible_indices_buffer.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: fluid_buffers[0].as_entire_binding(),
+                },
+            ],
+        }),
+        device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("z-canvas-node-bg-1"),
+            layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: node_buffer.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: visible_indices_buffer.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: fluid_buffers[1].as_entire_binding(),
+                },
+            ],
+        }),
+    ]
 }
 
 fn create_single_storage_bind_group(

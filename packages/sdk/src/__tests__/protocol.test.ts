@@ -19,6 +19,7 @@ import {
   NODE_KIND_CATOPTRIC_CONE,
   NODE_KIND_CATOPTRIC_CYLINDER,
   NODE_KIND_DROSTE_CONFORMAL,
+  NODE_KIND_FLUID_RAYTRACE,
   NODE_KIND_HOPF_MANIFOLD,
   NODE_KIND_HYPER_SLICE_4D,
   NODE_KIND_LOOKING_GLASS,
@@ -295,6 +296,7 @@ describe('protocol binary command packet round-trip (all 12 opcodes)', () => {
       ['droste-conformal', NODE_KIND_DROSTE_CONFORMAL],
       ['loop-blinn-bezier', NODE_KIND_LOOP_BLINN_BEZIER],
       ['looking-glass', NODE_KIND_LOOKING_GLASS],
+      ['fluid-raytrace', NODE_KIND_FLUID_RAYTRACE],
     ];
 
     for (const [shaderKind, expectedBits] of cases) {

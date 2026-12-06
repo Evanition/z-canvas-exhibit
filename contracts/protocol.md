@@ -92,6 +92,7 @@ Stored in a storage buffer (`array<NodeGpu>`) for instanced / indirect quad rend
     - `9`: `NODE_KIND_DROSTE_CONFORMAL` (`'droste-conformal'`) — de Smit & Lenstra (2007) Escher Print Gallery complex conformal `exp(alpha * log(z))` infinite spiral
     - `10`: `NODE_KIND_LOOP_BLINN_BEZIER` (`'loop-blinn-bezier'`) — Loop & Blinn (SIGGRAPH 2005) resolution-independent implicit quadratic Bézier `u^2 - v < 0` with `dpdx`/`dpdy` AA and `scroll_velocity` elastic flex
     - `11`: `NODE_KIND_LOOKING_GLASS` (`'looking-glass'`) — Disney Research (CVPR 2025) frequency-aware dual-view Laplacian/UV-warp perceptual anamorphosis resolving at focal Z
+    - `12`: `NODE_KIND_FLUID_RAYTRACE` (`'fluid-raytrace'`) — samples a lightweight GPU-only `64x64` shallow-water wave-equation compute heightfield (`32 KB` ping-pong VRAM, zero CPU per-frame loop) and performs analytic 1-bounce Fresnel reflection + Snell refraction (`IOR 1.333` water + floating reflective/refractive glass sphere + caustic basin floor), driven by `scroll_vel`, `Sonar Ping` (`pulse_params`), and `3D Drag-Orbit` (`inspect_params.xy`)
 
 ```rust
 #[repr(C)]
@@ -367,6 +368,7 @@ To keep `packages/core/src/lib.rs` + `packages/core/src/types.rs` cleanly decoup
   pub const NODE_KIND_DROSTE_CONFORMAL: u32 = 9;
   pub const NODE_KIND_LOOP_BLINN_BEZIER: u32 = 10;
   pub const NODE_KIND_LOOKING_GLASS: u32 = 11;
+  pub const NODE_KIND_FLUID_RAYTRACE: u32 = 12;
 
   pub const METRIC_EUCLIDEAN: u32 = 0;
   pub const METRIC_HYPERBOLIC: u32 = 1;

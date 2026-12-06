@@ -54,6 +54,7 @@ export const NODE_KIND_HOPF_MANIFOLD = 8 as const;
 export const NODE_KIND_DROSTE_CONFORMAL = 9 as const;
 export const NODE_KIND_LOOP_BLINN_BEZIER = 10 as const;
 export const NODE_KIND_LOOKING_GLASS = 11 as const;
+export const NODE_KIND_FLUID_RAYTRACE = 12 as const;
 
 export const PROCEDURAL_KIND_LORENZ = 0 as const;
 export const PROCEDURAL_KIND_THOMAS = 1 as const;
@@ -410,6 +411,8 @@ export function shaderKindToBits(kind?: NodeShaderKind): number {
       return NODE_KIND_LOOP_BLINN_BEZIER;
     case 'looking-glass':
       return NODE_KIND_LOOKING_GLASS;
+    case 'fluid-raytrace':
+      return NODE_KIND_FLUID_RAYTRACE;
     case 'standard':
     case undefined:
       return NODE_KIND_STANDARD;
