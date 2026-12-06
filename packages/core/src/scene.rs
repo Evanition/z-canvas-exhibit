@@ -193,13 +193,20 @@ impl Scene {
         near: f32,
         far: f32,
     ) -> Option<RaycastHit> {
-        let ex = camera.effective_x();
-        let ey = camera.effective_y();
-        let ez_rel = camera.eye_z_rel();
+        let (eye, right, up, forward) = camera.camera_basis();
         let fov = camera.effective_fov_rad(aspect);
         let f_len = 1.0 / (fov * 0.5).tan();
         let sx = f_len / aspect.max(1e-4);
         let sy = f_len;
+
+        let dir = [
+            (ndc_x / sx) * right[0] + (ndc_y / sy) * up[0] + forward[0],
+            (ndc_x / sx) * right[1] + (ndc_y / sy) * up[1] + forward[1],
+            (ndc_x / sx) * right[2] + (ndc_y / sy) * up[2] + forward[2],
+        ];
+        if dir[2] >= -1e-6 {
+            return None;
+        }
 
         let mut best_dist = f32::INFINITY;
         let mut best_hit: Option<RaycastHit> = None;
@@ -209,13 +216,13 @@ impl Scene {
                 continue;
             }
             let wz_rel = (n.z - camera.origin_shift) as f32;
-            let dist = ez_rel - wz_rel;
+            let dist = (wz_rel - eye[2]) / dir[2];
             if dist < near || dist > far || dist >= best_dist {
                 continue;
             }
 
-            let wx = ex + (ndc_x * dist) / sx;
-            let wy = ey + (ndc_y * dist) / sy;
+            let wx = eye[0] + dist * dir[0];
+            let wy = eye[1] + dist * dir[1];
 
             let dx = wx - n.x;
             let dy = wy - n.y;

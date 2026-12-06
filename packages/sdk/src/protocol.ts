@@ -32,6 +32,7 @@ export const OP_TRIGGER_PULSE = 13 as const;
 export const OP_SET_FX = 14 as const;
 export const OP_ADD_PROCEDURAL = 15 as const;
 export const OP_SET_THEME = 16 as const;
+export const OP_SET_ORBIT = 17 as const;
 
 export const NODE_FLAG_VISIBLE = 1 << 0;
 export const NODE_FLAG_INTERACTIVE = 1 << 1;
@@ -93,7 +94,8 @@ export type Opcode =
   | typeof OP_TRIGGER_PULSE
   | typeof OP_SET_FX
   | typeof OP_ADD_PROCEDURAL
-  | typeof OP_SET_THEME;
+  | typeof OP_SET_THEME
+  | typeof OP_SET_ORBIT;
 
 export type DecodedCommand =
   | { op: typeof OP_RESIZE; width: number; height: number; dpr: number }
@@ -171,6 +173,13 @@ export type DecodedCommand =
       op: typeof OP_SET_THEME;
       inverted: number;
       background: RGBA;
+    }
+  | {
+      op: typeof OP_SET_ORBIT;
+      yaw: number;
+      pitch: number;
+      focusZ: number;
+      isolationStrength: number;
     };
 
 export interface InitWorkerMessage {
@@ -729,6 +738,24 @@ export function encodeSetTheme(mode: ThemeMode, background?: ColorInput): ArrayB
 
 export const encodeSetThemePacket = encodeSetTheme;
 
+export function encodeSetOrbit(
+  yaw: number,
+  pitch: number,
+  focusZ: number,
+  isolationStrength: number
+): ArrayBuffer {
+  const buf = new ArrayBuffer(5 * 4);
+  const f32 = new Float32Array(buf);
+  f32[0] = OP_SET_ORBIT;
+  f32[1] = yaw;
+  f32[2] = pitch;
+  f32[3] = focusZ;
+  f32[4] = isolationStrength;
+  return buf;
+}
+
+export const encodeSetOrbitPacket = encodeSetOrbit;
+
 /**
  * Pure decoder for transferable Float32Array/Uint32Array command packets.
  * Mirrors the Rust `process_command_packet` decoding rules in `contracts/protocol.md` §4.2.
@@ -876,6 +903,14 @@ export function decodeCommandPacket(buffer: ArrayBuffer): DecodedCommand {
         op: OP_SET_THEME,
         inverted: f32[1]!,
         background: [f32[2]!, f32[3]!, f32[4]!, f32[5]!],
+      };
+    case OP_SET_ORBIT:
+      return {
+        op: OP_SET_ORBIT,
+        yaw: f32[1]!,
+        pitch: f32[2]!,
+        focusZ: f32[3]!,
+        isolationStrength: f32[4]!,
       };
     default:
       throw new Error(`Unknown command opcode: ${String(op)}`);

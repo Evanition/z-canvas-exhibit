@@ -50,6 +50,10 @@ interface DetailPayload {
   linkLabel?: string;
   linkHref?: string;
   coordsText: string;
+  inspectable3d?: boolean;
+  focusZ?: number;
+  returnZ?: number;
+  cycleLoopAction?: boolean;
 }
 
 function escapeHtml(text: string): string {
@@ -1117,6 +1121,63 @@ async function bootstrap(): Promise<void> {
         chamberId: 8,
       });
     }
+    // Subtle architectural Z-axis calibration rails, 1000-unit ticks & depth sightlines (Z = 0 to -8900)
+    const railCorners: Array<[number, number]> = [
+      [-310, -175],
+      [310, -175],
+      [310, 175],
+      [-310, 175],
+    ];
+    for (let z = 0; z > -8900; z -= 500) {
+      const zNext = Math.max(-8900, z - 500);
+      const midZ = (z + zNext) * 0.5;
+      for (const [cx, cy] of railCorners) {
+        canvas.addLine({
+          x0: cx,
+          y0: cy,
+          z0: z,
+          x1: cx,
+          y1: cy,
+          z1: zNext,
+          thickness: 1.0,
+          color: [0.275, 0.271, 0.259, 0.16],
+          focalZ: midZ,
+          groupId: 9,
+        });
+      }
+    }
+
+    for (let zTick = -1000; zTick >= -8000; zTick -= 1000) {
+      for (const [cx, cy] of railCorners) {
+        const inwardX = cx < 0 ? cx + 16 : cx - 16;
+        canvas.addLine({
+          x0: cx,
+          y0: cy,
+          z0: zTick,
+          x1: inwardX,
+          y1: cy,
+          z1: zTick,
+          thickness: 1.15,
+          color: [0.275, 0.271, 0.259, 0.26],
+          focalZ: zTick,
+          groupId: 9,
+        });
+      }
+      const tickLabel = `${zTick}`;
+      const tickW = estimateBitpackWidth(tickLabel, 8.2, 0.05);
+      canvas.addText({
+        text: tickLabel,
+        x: 295 - tickW,
+        y: -155,
+        z: zTick,
+        mode: 'bitpack-u32',
+        fontSize: 8.2,
+        color: [0.275, 0.271, 0.259, 0.62],
+        focalZ: zTick,
+        letterSpacing: 0.05,
+        chamberId: 9,
+      });
+    }
   }
 
   // =========================================================================
@@ -1128,6 +1189,15 @@ async function bootstrap(): Promise<void> {
   let activePortalReturnZ: number | null = null;
   let overlayAnchorTimers: number[] = [];
   let lastFocusedElement: HTMLElement | null = null;
+  let isInspecting3D = false;
+  let orbitYaw = 0;
+  let orbitPitch = 0;
+  let orbitPointerId: number | null = null;
+  let orbitLastX = 0;
+  let orbitLastY = 0;
+  let orbitDragDistance = 0;
+  let suppressNextNodeClick = false;
+  let cycleCount = 1;
 
   const clearOverlayTimers = (): void => {
     for (const t of overlayAnchorTimers) {
@@ -1141,7 +1211,13 @@ async function bootstrap(): Promise<void> {
     const portalReturnZ = activePortalReturnZ;
     activeOverlayNodeId = null;
     activePortalReturnZ = null;
-    overlayRoot.classList.remove('is-open');
+    isInspecting3D = false;
+    orbitYaw = 0;
+    orbitPitch = 0;
+    orbitPointerId = null;
+    canvas.setOrbit(0, 0);
+    canvas.setFocusIsolation(null, 0);
+    overlayRoot.classList.remove('is-open', 'is-docked');
     overlayRoot.innerHTML = '';
     if (flyBackPortal && portalReturnZ !== null) {
       canvas.flyTo({ x: 0, y: 0, z: portalReturnZ }, { duration: reducedMotion ? 0 : 620 });
@@ -1217,9 +1293,35 @@ async function bootstrap(): Promise<void> {
           }>${escapeHtml(payload.linkLabel)}</a>`
         : '';
 
-    overlayRoot.classList.add('is-open');
+    const inspectable = Boolean(payload.inspectable3d);
+    isInspecting3D = inspectable;
+    orbitYaw = 0;
+    orbitPitch = 0;
+    orbitPointerId = null;
+    canvas.setOrbit(0, 0);
+
+    if (inspectable) {
+      activePortalReturnZ = payload.returnZ ?? null;
+      canvas.setFocusIsolation(payload.focusZ ?? latestCameraZ, 0.85);
+      overlayRoot.classList.remove('is-open');
+      overlayRoot.classList.add('is-docked');
+    } else {
+      activePortalReturnZ = null;
+      canvas.setFocusIsolation(null, 0);
+      overlayRoot.classList.remove('is-docked');
+      overlayRoot.classList.add('is-open');
+    }
+
+    const orbitBarHtml = inspectable
+      ? `<div class="detail-orbit-bar">
+          <span>Drag canvas to 3D orbit</span>
+          <button type="button" class="detail-orbit-reset-btn" data-orbit-reset>Reset Orbit</button>
+        </div>`
+      : '';
+
+    const cardClass = inspectable ? 'detail-card is-side-inspector' : 'detail-card is-docked';
     overlayRoot.innerHTML = `
-      <article class="detail-card is-docked" role="dialog" aria-modal="false" aria-label="${escapeHtml(payload.title)}">
+      <article class="${cardClass}" role="dialog" aria-modal="false" aria-label="${escapeHtml(payload.title)}">
         <div class="detail-header">
           <div>
             <div class="detail-kicker">${escapeHtml(payload.kicker)}</div>
@@ -1227,6 +1329,7 @@ async function bootstrap(): Promise<void> {
           </div>
           <button type="button" class="detail-close-btn" data-overlay-close aria-label="Close detail overlay">Esc ×</button>
         </div>
+        ${orbitBarHtml}
         <p class="detail-summary">${escapeHtml(payload.summary)}</p>
         <div class="detail-metrics">${metricsHtml}</div>
         <pre class="detail-code"><code>${escapeHtml(payload.codeSnippet)}</code></pre>
@@ -1241,11 +1344,25 @@ async function bootstrap(): Promise<void> {
     const closeBtn = overlayRoot.querySelector<HTMLButtonElement>('[data-overlay-close]')!;
     closeBtn.addEventListener('click', () => closeOverlay(true));
 
+    const resetOrbitBtn = overlayRoot.querySelector<HTMLButtonElement>('[data-orbit-reset]');
+    if (resetOrbitBtn) {
+      resetOrbitBtn.addEventListener('click', () => {
+        orbitYaw = 0;
+        orbitPitch = 0;
+        canvas.setOrbit(0, 0);
+      });
+    }
+
     const anchorLink = overlayRoot.querySelector<HTMLAnchorElement>('.detail-link[href^="#"]');
     if (anchorLink) {
       anchorLink.addEventListener('click', (e) => {
         e.preventDefault();
-        const hash = anchorLink.getAttribute('href')?.replace('#chamber-', '') as ChamberId;
+        const rawHref = anchorLink.getAttribute('href') ?? '';
+        if (payload.cycleLoopAction || rawHref === '#cycle-loop') {
+          triggerCycleLoopToMonolith();
+          return;
+        }
+        const hash = rawHref.replace('#chamber-', '') as ChamberId;
         const wp = WAYPOINTS.find((w) => w.id === hash);
         if (wp) {
           closeOverlay(false, false);
@@ -1256,15 +1373,17 @@ async function bootstrap(): Promise<void> {
 
     closeBtn.focus({ preventScroll: true });
 
-    void positionOverlayCard(card, payload.nodeId);
-    if (payload.nodeId !== null) {
-      for (const delay of [90, 320, 680]) {
-        const timer = window.setTimeout(() => {
-          if (activeOverlayNodeId === payload.nodeId && card.isConnected) {
-            void positionOverlayCard(card, payload.nodeId);
-          }
-        }, delay);
-        overlayAnchorTimers.push(timer);
+    if (!inspectable) {
+      void positionOverlayCard(card, payload.nodeId);
+      if (payload.nodeId !== null) {
+        for (const delay of [90, 320, 680]) {
+          const timer = window.setTimeout(() => {
+            if (activeOverlayNodeId === payload.nodeId && card.isConnected) {
+              void positionOverlayCard(card, payload.nodeId);
+            }
+          }, delay);
+          overlayAnchorTimers.push(timer);
+        }
       }
     }
   };
@@ -1341,11 +1460,30 @@ async function bootstrap(): Promise<void> {
     audio.triggerPulse();
   };
 
+  const triggerCycleLoopToMonolith = (): void => {
+    cycleCount += 1;
+    hud.setCycleCount(cycleCount);
+    closeOverlay(false, false);
+    pendingStepTargetZ = null;
+    hud.setHoverInfo(null);
+    syncHashForChamber('monolith');
+    triggerSonarPulse();
+    canvas.flyTo({ x: 0, y: 0, z: 0 }, { duration: reducedMotion ? 0 : 1400 });
+    hud.setActiveChamberByZ(0);
+    rmStage.showChamber(0);
+  };
+
   const hud = createHud(
     hudRoot,
     {
       onSelectWaypoint(z) {
         jumpToChamber(z);
+      },
+      onScrubZ(z) {
+        pendingStepTargetZ = null;
+        canvas.flyTo({ x: 0, y: 0, z }, { duration: reducedMotion ? 0 : 120 });
+        hud.setActiveChamberByZ(z);
+        rmStage.showChamber(z);
       },
       onToggleScatter(enabled) {
         canvas.setScatterStrength(enabled ? 1.0 : 0.0);
@@ -1393,6 +1531,9 @@ async function bootstrap(): Promise<void> {
       linkLabel: 'Return to Optics Lab',
       linkHref: '#chamber-optics',
       coordsText: `BENCH (${bench.x}, ${bench.y}, ${bench.z})`,
+      inspectable3d: true,
+      focusZ: bench.z,
+      returnZ: -1050,
     });
   };
 
@@ -1412,11 +1553,15 @@ async function bootstrap(): Promise<void> {
       linkLabel: 'Return to Hyperspace Gallery',
       linkHref: '#chamber-hyperspace',
       coordsText: `HYPERSPACE (${bench.x}, ${bench.y}, ${bench.z})`,
+      inspectable3d: true,
+      focusZ: bench.z,
+      returnZ: -3100,
     });
   };
 
   const inspectNonEuc = (bench: NonEucBenchSpec, nodeId?: number): void => {
     const resolvedId = nodeId ?? nodeIdByNonEucId.get(bench.id) ?? null;
+    const isDroste = bench.id === 'noneuc-droste';
     canvas.flyTo(
       { x: bench.x, y: bench.y, z: bench.z },
       { duration: reducedMotion ? 0 : 650 }
@@ -1428,9 +1573,13 @@ async function bootstrap(): Promise<void> {
       summary: `${bench.summary} Reference: ${bench.citations}`,
       metrics: bench.metrics,
       codeSnippet: bench.codeSnippet,
-      linkLabel: 'Return to Non-Euclidean Lab',
-      linkHref: '#chamber-noneuc',
+      linkLabel: isDroste ? 'Cycle Loop → Monolith' : 'Return to Non-Euclidean Lab',
+      linkHref: isDroste ? '#cycle-loop' : '#chamber-noneuc',
       coordsText: `NON-EUC (${bench.x}, ${bench.y}, ${bench.z})`,
+      inspectable3d: true,
+      focusZ: bench.z,
+      returnZ: -5900,
+      cycleLoopAction: isDroste,
     });
   };
 
@@ -1451,8 +1600,10 @@ async function bootstrap(): Promise<void> {
       linkLabel: sub.linkLabel,
       linkHref: sub.linkHref,
       coordsText: `PORTAL (${sub.x}, ${sub.y}, ${sub.z}) · ESC TO EXIT`,
+      inspectable3d: true,
+      focusZ: sub.z,
+      returnZ: -4200,
     });
-    activePortalReturnZ = -4200;
   };
 
   const inspectArchiveIndex = (index: number, nodeId?: number): void => {
@@ -1481,14 +1632,7 @@ async function bootstrap(): Promise<void> {
 
   const triggerTerminalAction = (action: TerminalActionSpec, nodeId?: number): void => {
     if (action.id === 'warp') {
-      closeOverlay(false, false);
-      pendingStepTargetZ = null;
-      hud.setHoverInfo(null);
-      syncHashForChamber('monolith');
-      triggerSonarPulse();
-      canvas.flyTo({ x: 0, y: 0, z: 0 }, { duration: reducedMotion ? 0 : 1400 });
-      hud.setActiveChamberByZ(0);
-      rmStage.showChamber(0);
+      triggerCycleLoopToMonolith();
       return;
     }
 
@@ -1611,11 +1755,72 @@ async function bootstrap(): Promise<void> {
   });
 
   canvas.on('node:hover', (event: NodePointerEvent) => {
-    canvasEl.style.cursor = event.nodeId !== null ? 'pointer' : 'crosshair';
+    canvasEl.style.cursor = isInspecting3D
+      ? 'grab'
+      : event.nodeId !== null
+        ? 'pointer'
+        : 'crosshair';
     hud.setHoverTelemetry(describeHover(event));
+    if (!isInspecting3D) {
+      const isFeaturedLayerNode =
+        event.nodeId !== null &&
+        (catoptricByNodeId.has(event.nodeId) ||
+          hyperspaceByNodeId.has(event.nodeId) ||
+          nonEucByNodeId.has(event.nodeId) ||
+          subsystemByNodeId.has(event.nodeId));
+      if (isFeaturedLayerNode) {
+        canvas.setFocusIsolation(event.z, 0.52);
+      } else {
+        canvas.setFocusIsolation(null, 0);
+      }
+    }
   });
 
+  canvasEl.addEventListener('pointerdown', (event: PointerEvent) => {
+    if (!isInspecting3D || event.button !== 0) return;
+    orbitPointerId = event.pointerId;
+    orbitLastX = event.clientX;
+    orbitLastY = event.clientY;
+    orbitDragDistance = 0;
+    suppressNextNodeClick = false;
+    canvasEl.style.cursor = 'grabbing';
+  });
+
+  window.addEventListener('pointermove', (event: PointerEvent) => {
+    if (!isInspecting3D || orbitPointerId !== event.pointerId) return;
+    const dx = event.clientX - orbitLastX;
+    const dy = event.clientY - orbitLastY;
+    orbitLastX = event.clientX;
+    orbitLastY = event.clientY;
+    orbitDragDistance += Math.hypot(dx, dy);
+    if (orbitDragDistance > 5) {
+      suppressNextNodeClick = true;
+    }
+    orbitYaw += dx * 0.0085;
+    orbitPitch = Math.max(-1.25, Math.min(1.25, orbitPitch + dy * 0.0085));
+    canvas.setOrbit(orbitYaw, orbitPitch);
+  });
+
+  const endOrbitDrag = (event: PointerEvent): void => {
+    if (orbitPointerId !== event.pointerId) return;
+    orbitPointerId = null;
+    if (suppressNextNodeClick) {
+      window.setTimeout(() => {
+        suppressNextNodeClick = false;
+      }, 60);
+    }
+    if (isInspecting3D) {
+      canvasEl.style.cursor = 'grab';
+    }
+  };
+  window.addEventListener('pointerup', endOrbitDrag);
+  window.addEventListener('pointercancel', endOrbitDrag);
+
   canvas.on('node:click', (event: NodeClickEvent) => {
+    if (suppressNextNodeClick) {
+      suppressNextNodeClick = false;
+      return;
+    }
     const bench = catoptricByNodeId.get(event.nodeId);
     if (bench) {
       inspectCatoptric(bench, event.nodeId);

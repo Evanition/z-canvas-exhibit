@@ -230,6 +230,7 @@ impl Renderer {
             pulse_params: [0.0, 0.0, 0.0, 0.85],
             fx_flags: [0.0, 0.75, VORTEX_PARTICLE_COUNT as f32, 0.0],
             instrument_params: [0.0, 1.0, 0.0, 38.0_f32.to_radians()],
+            inspect_params: [0.0; 4],
         };
         let fx_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("z-canvas-fx-uniform"),

@@ -45,6 +45,7 @@ pub const OP_TRIGGER_PULSE: u32 = 13;
 pub const OP_SET_FX: u32 = 14;
 pub const OP_ADD_PROCEDURAL: u32 = 15;
 pub const OP_SET_THEME: u32 = 16;
+pub const OP_SET_ORBIT: u32 = 17;
 
 /// Camera uniform buffer matching `CameraUniform` in WGSL (128 bytes).
 #[repr(C)]
@@ -106,15 +107,16 @@ pub struct DrawIndirectArgs {
 const _: () = assert!(std::mem::size_of::<DrawIndirectArgs>() == 16);
 const _: () = assert!(std::mem::size_of::<DrawIndirectArgs>() % 16 == 0);
 
-/// Optional post/field FX uniform buffer matching `FxUniform` in WGSL (48 bytes).
+/// Optional post/field FX uniform buffer matching `FxUniform` in WGSL (64 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct FxUniform {
     pub pulse_params: [f32; 4],
     pub fx_flags: [f32; 4],
     pub instrument_params: [f32; 4],
+    pub inspect_params: [f32; 4],
 }
-const _: () = assert!(std::mem::size_of::<FxUniform>() == 48);
+const _: () = assert!(std::mem::size_of::<FxUniform>() == 64);
 const _: () = assert!(std::mem::size_of::<FxUniform>() % 16 == 0);
 
 impl Default for FxUniform {
@@ -123,6 +125,7 @@ impl Default for FxUniform {
             pulse_params: [0.0; 4],
             fx_flags: [0.0; 4],
             instrument_params: [0.0, 1.0, 0.0, 46.0_f32.to_radians()],
+            inspect_params: [0.0; 4],
         }
     }
 }

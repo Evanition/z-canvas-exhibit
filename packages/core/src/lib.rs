@@ -34,8 +34,8 @@ use crate::scene::{NodeRecord, RaycastHit, Scene};
 use crate::types::{
     FxUniform, METRIC_EUCLIDEAN, METRIC_NIL, OP_ADD_LINE, OP_ADD_NODE, OP_ADD_PROCEDURAL,
     OP_DESTROY, OP_FLY_TO, OP_KEY_STEP, OP_POINTER_DOWN, OP_POINTER_MOVE, OP_POINTER_UP,
-    OP_RESIZE, OP_SET_FX, OP_SET_REDUCED_MOTION, OP_SET_SCATTER, OP_SET_THEME, OP_TRIGGER_PULSE,
-    OP_WHEEL,
+    OP_RESIZE, OP_SET_FX, OP_SET_ORBIT, OP_SET_REDUCED_MOTION, OP_SET_SCATTER, OP_SET_THEME,
+    OP_TRIGGER_PULSE, OP_WHEEL,
 };
 
 #[cfg(target_arch = "wasm32")]
@@ -100,7 +100,7 @@ pub enum CommandEvent {
     Destroy,
 }
 
-/// Pure-Rust FX state (LiDAR pulse, curl vortex particles, chromatic aberration, warp, metric mode, theme).
+/// Pure-Rust FX state (LiDAR pulse, curl vortex particles, chromatic aberration, warp, metric mode, theme, orbit/focus).
 #[derive(Clone, Debug)]
 pub struct FxState {
     pub vortex_enabled: bool,
@@ -111,6 +111,10 @@ pub struct FxState {
     pub pulse_origin_z: f64,
     pub pulse_radius: f32,
     pub pulse_intensity: f32,
+    pub orbit_yaw: f32,
+    pub orbit_pitch: f32,
+    pub focus_z: f64,
+    pub focus_isolation: f32,
 }
 
 impl Default for FxState {
@@ -124,6 +128,10 @@ impl Default for FxState {
             pulse_origin_z: 0.0,
             pulse_radius: 0.0,
             pulse_intensity: 0.0,
+            orbit_yaw: 0.0,
+            orbit_pitch: 0.0,
+            focus_z: 0.0,
+            focus_isolation: 0.0,
         }
     }
 }
@@ -162,6 +170,12 @@ impl FxState {
                 detent_lock,
                 if hover_active { 1.0 } else { 0.0 },
                 fov_rad,
+            ],
+            inspect_params: [
+                self.orbit_yaw,
+                self.orbit_pitch,
+                (self.focus_z - origin_shift) as f32,
+                self.focus_isolation,
             ],
         }
     }
@@ -247,7 +261,7 @@ impl EngineState {
                 let x = data[1];
                 let y = data[2];
                 let (ndc_x, ndc_y) = self.screen_to_ndc(x, y);
-                self.camera.set_pointer_parallax(ndc_x, ndc_y);
+                self.camera.set_pointer_ndc(ndc_x, ndc_y);
                 let hit = self.scene.raycast(
                     &self.camera,
                     ndc_x,
@@ -497,6 +511,21 @@ impl EngineState {
             OP_SET_THEME if data.len() >= 6 => {
                 self.fx.theme_invert = if data[1] > 0.5 { 1.0 } else { 0.0 };
                 self.bg_color = [data[2], data[3], data[4], data[5]];
+                CommandEvent::None
+            }
+            OP_SET_ORBIT if data.len() >= 3 => {
+                if data[1].is_finite() {
+                    self.fx.orbit_yaw = data[1];
+                }
+                if data[2].is_finite() {
+                    self.fx.orbit_pitch = data[2];
+                }
+                if data.len() >= 4 && data[3].is_finite() {
+                    self.fx.focus_z = data[3] as f64;
+                }
+                if data.len() >= 5 && data[4].is_finite() && data[4] >= 0.0 {
+                    self.fx.focus_isolation = data[4].clamp(0.0, 1.0);
+                }
                 CommandEvent::None
             }
             _ => CommandEvent::None,
@@ -903,8 +932,8 @@ mod tests {
     }
 
     #[test]
-    fn fx_uniform_layout_and_opcodes_13_to_16_work() {
-        assert_eq!(std::mem::size_of::<FxUniform>(), 48);
+    fn fx_uniform_layout_and_opcodes_13_to_17_work() {
+        assert_eq!(std::mem::size_of::<FxUniform>(), 64);
         assert_eq!(std::mem::size_of::<FxUniform>() % 16, 0);
 
         let mut engine = EngineState::new(0.1, 50_000.0, [0.0; 4], 1280, 720, 1.0, true);
@@ -940,6 +969,17 @@ mod tests {
         assert!((engine.fx.pulse_radius - 320.0).abs() < 1e-3);
         assert!((engine.fx.pulse_intensity - 0.958).abs() < 1e-3);
 
+        // OP_SET_ORBIT: partial NaN preserves untouched slots
+        engine.process_packet(&[OP_SET_ORBIT as f32, 0.45, -0.25, f32::NAN, -1.0]);
+        assert!((engine.fx.orbit_yaw - 0.45).abs() < 1e-6);
+        assert!((engine.fx.orbit_pitch - (-0.25)).abs() < 1e-6);
+        assert_eq!(engine.fx.focus_isolation, 0.0);
+
+        engine.process_packet(&[OP_SET_ORBIT as f32, f32::NAN, f32::NAN, -4200.0, 0.85]);
+        assert!((engine.fx.orbit_yaw - 0.45).abs() < 1e-6);
+        assert_eq!(engine.fx.focus_z, -4200.0);
+        assert!((engine.fx.focus_isolation - 0.85).abs() < 1e-6);
+
         let u = engine.fx.to_uniform(
             -1000.0,
             engine.camera.detent_lock(),
@@ -953,6 +993,10 @@ mod tests {
         assert_eq!(u.instrument_params[1], 1.0);
         assert_eq!(u.instrument_params[2], 1.0);
         assert!((u.instrument_params[3] - 46.0_f32.to_radians()).abs() < 1e-5);
+        assert!((u.inspect_params[0] - 0.45).abs() < 1e-6);
+        assert!((u.inspect_params[1] - (-0.25)).abs() < 1e-6);
+        assert!((u.inspect_params[2] - (-3200.0)).abs() < 1e-3);
+        assert!((u.inspect_params[3] - 0.85).abs() < 1e-6);
 
         // OP_ADD_PROCEDURAL: 0=Lorenz..2=Hilbert, 3=Cylindrical..5=Spherical, 6=24cell..8=Clifford, 9=Hat
         for kind in 0u32..10u32 {

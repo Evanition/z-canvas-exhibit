@@ -29,6 +29,7 @@ export function createSpatialAudioController(): SpatialAudioController {
 
   let prevCameraZ: number | null = null;
   let prevStatsMs: number | null = null;
+  let prevKilometerBucket: number | null = null;
   let activeFocalId: ChamberId | null = 'monolith';
 
   const postToWorklet = (payload: Record<string, unknown>): void => {
@@ -127,9 +128,16 @@ export function createSpatialAudioController(): SpatialAudioController {
       prevCameraZ = stats.cameraZ;
       prevStatsMs = now;
 
+      const kmBucket = Math.floor(stats.cameraZ / -1000);
+      const crossedKilometer = prevKilometerBucket !== null && kmBucket !== prevKilometerBucket;
+      prevKilometerBucket = kmBucket;
+
       if (!enabled || !workletNode) return;
 
       postToWorklet({ type: 'state', active: true, velocity });
+      if (crossedKilometer) {
+        postToWorklet({ type: 'tick' });
+      }
 
       // Detect chamber focal alignment to emit a subtle crystalline harmonic chime
       let aligned: (typeof WAYPOINTS)[number] | null = null;

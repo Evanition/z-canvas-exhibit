@@ -10,6 +10,7 @@ class ZSynthProcessor extends AudioWorkletProcessor {
     this.lp2 = 0;
     this.voices = [];
     this.pulses = [];
+    this.ticks = [];
 
     this.port.onmessage = (event) => {
       const msg = event.data;
@@ -43,6 +44,15 @@ class ZSynthProcessor extends AudioWorkletProcessor {
         });
         if (this.pulses.length > 4) {
           this.pulses.shift();
+        }
+      } else if (msg.type === 'tick') {
+        this.ticks.push({
+          phase: 0,
+          freq: 1850,
+          env: 0.055,
+        });
+        if (this.ticks.length > 6) {
+          this.ticks.shift();
         }
       }
     };
@@ -108,7 +118,19 @@ class ZSynthProcessor extends AudioWorkletProcessor {
         }
       }
 
-      const mixed = Math.tanh((whoosh + chimeSum + pulseSum) * this.masterGain);
+      // 4. High-Q 1000-unit Vernier calibration detent ticks
+      let tickSum = 0;
+      for (let t = this.ticks.length - 1; t >= 0; t--) {
+        const tick = this.ticks[t];
+        tick.phase += tick.freq * twoPiOverSr;
+        tickSum += Math.sin(tick.phase) * tick.env;
+        tick.env *= 0.9968;
+        if (tick.env < 0.00025) {
+          this.ticks.splice(t, 1);
+        }
+      }
+
+      const mixed = Math.tanh((whoosh + chimeSum + pulseSum + tickSum) * this.masterGain);
       ch0[i] = mixed;
       if (ch1) {
         ch1[i] = mixed;

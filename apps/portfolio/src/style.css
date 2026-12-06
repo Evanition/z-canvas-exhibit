@@ -142,8 +142,8 @@ body {
   height: 40px;
   display: flex;
   align-items: center;
-  gap: 14px;
-  padding: 0 13px;
+  gap: 11px;
+  padding: 0 10px;
   font-family: var(--font-mono);
 }
 
@@ -163,7 +163,7 @@ body {
 }
 
 .telemetry-value {
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 600;
   line-height: 1.15;
   color: var(--text-primary);
@@ -172,6 +172,10 @@ body {
 
 .telemetry-value--accent {
   color: var(--accent-orange-text);
+}
+
+.telemetry-value--cobalt {
+  color: var(--accent-cobalt);
 }
 
 .hud-controls {
@@ -195,7 +199,7 @@ body {
   font-family: var(--font-mono);
   font-size: 11px;
   font-weight: 600;
-  padding: 0 8px;
+  padding: 0 7px;
   border-radius: 0;
   white-space: nowrap;
   cursor: pointer;
@@ -246,6 +250,80 @@ button:focus-visible {
   justify-content: space-between;
   gap: 12px;
   flex-wrap: wrap;
+}
+
+.hud-bottom-left {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 5px;
+  max-width: 100%;
+}
+
+.hud-z-scrubber {
+  position: relative;
+  width: 100%;
+  height: 18px;
+  pointer-events: auto;
+  background: var(--hud-surface);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 1px solid var(--hairline);
+  border-radius: 0;
+  cursor: ew-resize;
+  touch-action: none;
+  overflow: hidden;
+}
+
+.scrubber-span {
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  pointer-events: none;
+}
+
+.scrubber-span--blueprint {
+  background: rgba(0, 68, 204, 0.24);
+  border-left: 1px solid var(--accent-cobalt);
+  border-right: 1px solid var(--accent-cobalt);
+}
+
+.scrubber-span--archive {
+  background: rgba(17, 17, 17, 0.14);
+  border-left: 1px solid var(--hairline-strong);
+  border-right: 1px solid var(--hairline-strong);
+}
+
+:root[data-theme='phosphor'] .scrubber-span--archive {
+  background: rgba(226, 232, 240, 0.14);
+}
+
+.scrubber-tick {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--hairline-strong);
+  pointer-events: none;
+}
+
+.scrubber-frustum {
+  position: absolute;
+  top: 1px;
+  bottom: 1px;
+  background: rgba(214, 47, 0, 0.14);
+  border: 1px solid rgba(214, 47, 0, 0.48);
+  pointer-events: none;
+}
+
+.scrubber-needle {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: var(--accent-orange-text);
+  transform: translateX(-1px);
+  pointer-events: none;
 }
 
 .hud-bottom-right {
@@ -355,6 +433,14 @@ button:focus-visible {
   -webkit-backdrop-filter: blur(4px);
 }
 
+.overlay-layer.is-docked,
+.overlay-layer.is-docked:has(.detail-card) {
+  pointer-events: none;
+  background: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
 .detail-card {
   position: absolute;
   pointer-events: auto;
@@ -373,6 +459,51 @@ button:focus-visible {
 .detail-card.is-docked {
   left: 50%;
   top: 50%;
+}
+
+.detail-card.is-side-inspector {
+  position: fixed;
+  right: 44px;
+  top: 50%;
+  left: auto;
+  width: min(350px, calc(100vw - 24px));
+  max-height: calc(100vh - 140px);
+  padding: 14px 16px;
+  transform: translateY(-50%);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.16);
+}
+
+.detail-orbit-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 9px;
+  margin-bottom: 10px;
+  background: var(--bg-panel-solid);
+  border: 1px solid var(--hairline);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--text-secondary);
+}
+
+.detail-orbit-reset-btn {
+  appearance: none;
+  border: 1px solid var(--accent-cobalt);
+  background: transparent;
+  color: var(--accent-cobalt);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  padding: 3px 8px;
+  border-radius: 0;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.detail-orbit-reset-btn:hover {
+  border-color: var(--accent-orange);
+  color: var(--accent-orange-text);
 }
 
 .detail-header {
@@ -846,5 +977,16 @@ button:focus-visible {
   .detail-card {
     width: calc(100vw - 24px);
     padding: 14px 15px;
+  }
+
+  .detail-card.is-side-inspector {
+    right: 12px;
+    left: 12px;
+    width: auto;
+    max-height: 48vh;
+  }
+
+  .hud-z-scrubber {
+    height: 16px;
   }
 }

@@ -6,6 +6,7 @@ import {
   encodeDestroyPacket,
   encodeFlyToPacket,
   encodeSetFx,
+  encodeSetOrbit,
   encodeSetScatterPacket,
   encodeSetTheme,
   encodeTextBuffer,
@@ -304,6 +305,25 @@ export class InfiniteCanvas {
   setTheme(mode: ThemeMode, background?: ColorInput): void {
     this.assertNotDestroyed();
     this.postPacket(encodeSetTheme(mode, background));
+  }
+
+  /** Set 3D drag-orbit inspection angles (in radians) for raymarched/raytraced objects and stencil portals. */
+  setOrbit(yaw: number, pitch: number): void {
+    this.assertNotDestroyed();
+    this.postPacket(encodeSetOrbit(yaw, pitch, Number.NaN, -1));
+  }
+
+  /** Isolate a Z-layer plane (`focusZ`) by dimming/desaturating sibling layers; pass `null` or `strength = 0` to disable. */
+  setFocusIsolation(focusZ: number | null, strength = 0.85): void {
+    this.assertNotDestroyed();
+    this.postPacket(
+      encodeSetOrbit(
+        Number.NaN,
+        Number.NaN,
+        focusZ ?? 0,
+        focusZ === null ? 0 : strength
+      )
+    );
   }
 
   /** Set global depth-scatter intensity multiplier (0 disables scatter). */

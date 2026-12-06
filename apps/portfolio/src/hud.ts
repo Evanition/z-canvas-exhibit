@@ -10,6 +10,7 @@ export interface HoverTelemetry {
 
 export interface HudCallbacks {
   onSelectWaypoint: (z: number, id: ChamberId) => void;
+  onScrubZ?: (z: number) => void;
   onToggleScatter: (enabled: boolean) => void;
   onToggleVortex: (enabled: boolean) => void;
   onTriggerPulse: () => void;
@@ -35,6 +36,7 @@ export interface HudController {
   setMetricMode: (mode: MetricMode) => void;
   setAudioEnabled: (enabled: boolean) => void;
   setThemeMode: (mode: ThemeMode) => void;
+  setCycleCount: (cycle: number) => void;
   flashPulseIndicator: () => void;
 }
 
@@ -77,10 +79,25 @@ export function createHud(
     ? 'Tap a Blueprint or Archive Node'
     : 'Hover a Blueprint or Archive Node';
 
+  const Z_SCRUB_MAX_DEPTH = 8950;
+  const FRUSTUM_SPAN = 2050;
+  const zToPct = (z: number): number =>
+    Math.max(0, Math.min(100, (-z / Z_SCRUB_MAX_DEPTH) * 100));
+
   const waypointButtonsHtml = WAYPOINTS.map(
     (wp, idx) =>
       `<button type="button" class="waypoint-btn${idx === 0 ? ' is-active' : ''}" data-waypoint="${wp.id}" data-waypoint-z="${wp.z}" title="${escapeHtml(wp.title)} (Key ${wp.chamberNumber})">${wp.label}</button>`
   ).join('');
+
+  const scrubberTicksHtml = WAYPOINTS.map(
+    (wp) =>
+      `<span class="scrubber-tick" style="left: ${zToPct(wp.z).toFixed(2)}%" title="${escapeHtml(wp.label)} (Z: ${wp.z})"></span>`
+  ).join('');
+
+  const blueprintLeftPct = zToPct(-4000);
+  const blueprintWidthPct = zToPct(-5200) - blueprintLeftPct;
+  const archiveLeftPct = zToPct(-6000);
+  const archiveWidthPct = zToPct(-7800) - archiveLeftPct;
 
   container.innerHTML = `
     <div class="hud-top">
@@ -99,7 +116,7 @@ export function createHud(
           <span class="telemetry-value" data-testid="hud-fps" data-hud-fps>-- FPS</span>
         </div>
         <div class="telemetry-cell">
-          <span class="telemetry-label">Visible / Total Nodes</span>
+          <span class="telemetry-label">Visible / Total</span>
           <span
             class="telemetry-value"
             data-testid="hud-nodes"
@@ -107,6 +124,10 @@ export function createHud(
             data-visible-nodes="0"
             data-total-nodes="0"
           >0 / 0</span>
+        </div>
+        <div class="telemetry-cell">
+          <span class="telemetry-label">Loop</span>
+          <span class="telemetry-value telemetry-value--cobalt" data-testid="cycle-value" data-hud-cycle>CYCLE 01</span>
         </div>
       </div>
 
@@ -159,9 +180,41 @@ export function createHud(
     </div>
 
     <div class="hud-bottom">
-      <nav class="hud-waypoints" aria-label="Chamber Waypoints">
-        ${waypointButtonsHtml}
-      </nav>
+      <div class="hud-bottom-left">
+        <div
+          class="hud-z-scrubber"
+          data-z-scrubber
+          role="slider"
+          tabindex="0"
+          aria-label="Z-Depth Scrubber"
+          aria-valuemin="-8950"
+          aria-valuemax="0"
+          aria-valuenow="0"
+          title="Click or drag to scrub Z depth (0 to -8950)"
+        >
+          <span
+            class="scrubber-span scrubber-span--blueprint"
+            style="left: ${blueprintLeftPct.toFixed(2)}%; width: ${blueprintWidthPct.toFixed(2)}%;"
+            title="Blueprint Span (Z: -4000 to -5200)"
+          ></span>
+          <span
+            class="scrubber-span scrubber-span--archive"
+            style="left: ${archiveLeftPct.toFixed(2)}%; width: ${archiveWidthPct.toFixed(2)}%;"
+            title="Archive Tunnel Span (Z: -6000 to -7800)"
+          ></span>
+          ${scrubberTicksHtml}
+          <span
+            class="scrubber-frustum"
+            data-scrubber-frustum
+            style="left: 0%; width: ${((FRUSTUM_SPAN / Z_SCRUB_MAX_DEPTH) * 100).toFixed(2)}%;"
+          ></span>
+          <span class="scrubber-needle" data-scrubber-needle style="left: 0%;"></span>
+        </div>
+
+        <nav class="hud-waypoints" aria-label="Chamber Waypoints">
+          ${waypointButtonsHtml}
+        </nav>
+      </div>
 
       <div class="hud-bottom-right">
         <div class="hud-hover-card" data-testid="hud-hover-telemetry" data-hud-hover>
@@ -183,6 +236,10 @@ export function createHud(
   const zEl = container.querySelector<HTMLElement>('[data-hud-z]')!;
   const fpsEl = container.querySelector<HTMLElement>('[data-hud-fps]')!;
   const nodesEl = container.querySelector<HTMLElement>('[data-hud-nodes]')!;
+  const cycleEl = container.querySelector<HTMLElement>('[data-hud-cycle]')!;
+  const scrubberEl = container.querySelector<HTMLElement>('[data-z-scrubber]')!;
+  const scrubberFrustumEl = container.querySelector<HTMLElement>('[data-scrubber-frustum]')!;
+  const scrubberNeedleEl = container.querySelector<HTMLElement>('[data-scrubber-needle]')!;
   const scatterBtn = container.querySelector<HTMLButtonElement>('[data-testid="scatter-toggle"]')!;
   const vortexBtn = container.querySelector<HTMLButtonElement>('[data-fx-vortex]')!;
   const metricBtn = container.querySelector<HTMLButtonElement>('[data-fx-metric]')!;
@@ -204,6 +261,59 @@ export function createHud(
       callbacks.onSelectWaypoint(z, id);
     });
   }
+
+  let latestScrubZ = 0;
+  let scrubberDragging = false;
+  const scrubFromClientX = (clientX: number): void => {
+    const rect = scrubberEl.getBoundingClientRect();
+    if (rect.width <= 0) return;
+    const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+    const targetZ = -ratio * Z_SCRUB_MAX_DEPTH;
+    latestScrubZ = targetZ;
+    callbacks.onScrubZ?.(targetZ);
+  };
+
+  scrubberEl.addEventListener('pointerdown', (event: PointerEvent) => {
+    event.preventDefault();
+    scrubberDragging = true;
+    try {
+      scrubberEl.setPointerCapture(event.pointerId);
+    } catch {
+      // Ignore synthetic pointer capture failure in tests
+    }
+    scrubFromClientX(event.clientX);
+  });
+
+  scrubberEl.addEventListener('pointermove', (event: PointerEvent) => {
+    if (!scrubberDragging) return;
+    scrubFromClientX(event.clientX);
+  });
+
+  const endScrub = (event: PointerEvent): void => {
+    if (!scrubberDragging) return;
+    scrubberDragging = false;
+    try {
+      scrubberEl.releasePointerCapture(event.pointerId);
+    } catch {
+      // Ignore release failures
+    }
+  };
+  scrubberEl.addEventListener('pointerup', endScrub);
+  scrubberEl.addEventListener('pointercancel', endScrub);
+
+  scrubberEl.addEventListener('keydown', (event: KeyboardEvent) => {
+    if (event.key === 'ArrowRight' || event.key === 'ArrowDown') {
+      event.preventDefault();
+      const nextZ = Math.max(-Z_SCRUB_MAX_DEPTH, latestScrubZ - 450);
+      latestScrubZ = nextZ;
+      callbacks.onScrubZ?.(nextZ);
+    } else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      const nextZ = Math.min(0, latestScrubZ + 450);
+      latestScrubZ = nextZ;
+      callbacks.onScrubZ?.(nextZ);
+    }
+  });
 
   const syncVortexButton = (enabled: boolean): void => {
     vortexEnabled = enabled;
@@ -302,12 +412,21 @@ export function createHud(
 
   return {
     updateStats(stats: CanvasStats): void {
+      latestScrubZ = stats.cameraZ;
       zEl.textContent = `Z: ${stats.cameraZ.toFixed(1)}`;
       zEl.dataset.cameraZ = stats.cameraZ.toFixed(2);
       fpsEl.textContent = `${Math.round(stats.fps)} FPS`;
       nodesEl.textContent = `${stats.visibleNodes.toLocaleString()} / ${stats.nodeCount.toLocaleString()}`;
       nodesEl.dataset.visibleNodes = String(stats.visibleNodes);
       nodesEl.dataset.totalNodes = String(stats.nodeCount);
+
+      const startPct = zToPct(stats.cameraZ);
+      const endPct = zToPct(stats.cameraZ - FRUSTUM_SPAN);
+      scrubberNeedleEl.style.left = `${startPct.toFixed(2)}%`;
+      scrubberFrustumEl.style.left = `${startPct.toFixed(2)}%`;
+      scrubberFrustumEl.style.width = `${Math.max(1.5, endPct - startPct).toFixed(2)}%`;
+      scrubberEl.setAttribute('aria-valuenow', String(Math.round(stats.cameraZ)));
+
       setActiveChamberByZ(stats.cameraZ);
     },
     setHoverTelemetry,
@@ -318,6 +437,10 @@ export function createHud(
     setMetricMode: syncMetricButton,
     setAudioEnabled: syncAudioButton,
     setThemeMode: syncThemeButton,
+    setCycleCount(cycle: number): void {
+      const padded = String(Math.max(1, Math.floor(cycle))).padStart(2, '0');
+      cycleEl.textContent = `CYCLE ${padded}`;
+    },
     flashPulseIndicator,
   };
 }

@@ -10,6 +10,7 @@ struct FxUniform {
     pulse_params: vec4<f32>,
     fx_flags: vec4<f32>,
     instrument_params: vec4<f32>,
+    inspect_params: vec4<f32>,
 };
 
 struct BitpackGlyphGpu {
@@ -253,8 +254,17 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         discard;
     }
 
-    let final_rgb = glyph_rgb;
-    let final_alpha = clamp(in.color.a + pulse_wave * 0.25, 0.0, 1.0) * cell_alpha;
+    var final_rgb = glyph_rgb;
+    var final_alpha = clamp(in.color.a + pulse_wave * 0.25, 0.0, 1.0) * cell_alpha;
+
+    // Z-Layer Focus Isolation
+    let iso_strength = clamp(fx.inspect_params.w, 0.0, 1.0);
+    if (iso_strength > 0.01) {
+        let z_sep = smoothstep(90.0, 320.0, abs(in.glyph_z - fx.inspect_params.z)) * iso_strength;
+        let iso_luma = dot(final_rgb, vec3<f32>(0.299, 0.587, 0.114));
+        final_rgb = mix(final_rgb, vec3<f32>(iso_luma), z_sep * 0.72);
+        final_alpha = final_alpha * (1.0 - z_sep * 0.68);
+    }
 
     if (final_alpha < 0.005) {
         discard;

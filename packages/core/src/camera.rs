@@ -161,15 +161,22 @@ impl Camera {
         }
     }
 
-    /// Subtle X/Y parallax from normalized device pointer coordinates `[-1, 1]`.
-    pub fn set_pointer_parallax(&mut self, ndc_x: f32, ndc_y: f32) {
+    /// Subtle X/Y parallax from normalized pointer coordinates `[-1.0, 1.0]`.
+    /// Smoothly damps `parallax_x` toward `nx * 36.0` and `parallax_y` toward `-ny * 26.0`
+    /// (zero when `reduced_motion == true`).
+    pub fn set_pointer_ndc(&mut self, nx: f32, ny: f32) {
         if self.reduced_motion {
             self.parallax_target_x = 0.0;
             self.parallax_target_y = 0.0;
             return;
         }
-        self.parallax_target_x = (ndc_x.clamp(-1.0, 1.0) as f64) * 16.0;
-        self.parallax_target_y = (ndc_y.clamp(-1.0, 1.0) as f64) * 10.0;
+        self.parallax_target_x = (nx.clamp(-1.0, 1.0) as f64) * 36.0;
+        self.parallax_target_y = -(ny.clamp(-1.0, 1.0) as f64) * 26.0;
+    }
+
+    /// Backwards-compatible alias for `set_pointer_ndc`.
+    pub fn set_pointer_parallax(&mut self, ndc_x: f32, ndc_y: f32) {
+        self.set_pointer_ndc(ndc_x, ndc_y);
     }
 
     /// Smoothly fly camera to `(x, y, z)` over `duration_ms` (snaps immediately if `reduced_motion`).
@@ -372,6 +379,45 @@ impl Camera {
         (self.z - self.origin_shift + EYE_FOCAL_OFFSET) as f32
     }
 
+    /// Orthonormal camera basis `(eye, right, up, forward)` in origin-relative space,
+    /// incorporating damped pointer parallax and subtle look-tilt toward `(x + 0.18 * px, y + 0.18 * py, z_rel)`.
+    pub fn camera_basis(&self) -> ([f32; 3], [f32; 3], [f32; 3], [f32; 3]) {
+        let px = self.parallax_x as f32;
+        let py = self.parallax_y as f32;
+        let ex = (self.x as f32) + px;
+        let ey = (self.y as f32) + py;
+        let ez = self.eye_z_rel();
+        let eye = [ex, ey, ez];
+
+        if px.abs() < 1e-6 && py.abs() < 1e-6 {
+            return (eye, [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, -1.0]);
+        }
+
+        let tx = (self.x as f32) + px * 0.18;
+        let ty = (self.y as f32) + py * 0.18;
+        let tz = self.z_rel();
+
+        let fx = tx - ex;
+        let fy = ty - ey;
+        let fz = tz - ez;
+        let f_len = (fx * fx + fy * fy + fz * fz).sqrt().max(1e-6);
+        let f = [fx / f_len, fy / f_len, fz / f_len];
+
+        // right = normalize(cross(f, [0, 1, 0])) = normalize((-f.z, 0, f.x))
+        let rx_raw = -f[2];
+        let rz_raw = f[0];
+        let r_len = (rx_raw * rx_raw + rz_raw * rz_raw).sqrt().max(1e-6);
+        let r = [rx_raw / r_len, 0.0, rz_raw / r_len];
+
+        // up = cross(r, f)
+        let u = [
+            r[1] * f[2] - r[2] * f[1],
+            r[2] * f[0] - r[0] * f[2],
+            r[0] * f[1] - r[1] * f[0],
+        ];
+        (eye, r, u, f)
+    }
+
     /// Column-major right-handed WebGPU Reverse-Z `[1, 0]` NDC view-projection matrix relative to `origin_shift`.
     /// Maps `near` -> `1.0` and `far` -> `0.0` for maximum `Depth32Float` depth precision.
     pub fn view_proj_matrix(&self, width: u32, height: u32) -> [[f32; 4]; 4] {
@@ -384,19 +430,20 @@ impl Camera {
         let sy = f_len;
 
         let n = self.near;
-        let f = self.far;
-        let a = n / (f - n);
-        let b = (f * n) / (f - n);
+        let far = self.far;
+        let a = n / (far - n);
+        let b = (far * n) / (far - n);
 
-        let ex = self.effective_x();
-        let ey = self.effective_y();
-        let ez = self.eye_z_rel();
+        let (eye, r, u, f) = self.camera_basis();
+        let dot_r = r[0] * eye[0] + r[1] * eye[1] + r[2] * eye[2];
+        let dot_u = u[0] * eye[0] + u[1] * eye[1] + u[2] * eye[2];
+        let dot_f = f[0] * eye[0] + f[1] * eye[1] + f[2] * eye[2];
 
         [
-            [sx, 0.0, 0.0, 0.0],
-            [0.0, sy, 0.0, 0.0],
-            [0.0, 0.0, a, -1.0],
-            [-sx * ex, -sy * ey, b - a * ez, ez],
+            [sx * r[0], sy * u[0], -a * f[0], f[0]],
+            [sx * r[1], sy * u[1], -a * f[1], f[1]],
+            [sx * r[2], sy * u[2], -a * f[2], f[2]],
+            [-sx * dot_r, -sy * dot_u, a * dot_f + b, -dot_f],
         ]
     }
 
@@ -572,6 +619,37 @@ mod tests {
         let fov = cam.effective_fov_rad(portrait_aspect);
         let visible_half_width = (EYE_FOCAL_OFFSET as f32) * (fov * 0.5).tan() * portrait_aspect;
         assert!(visible_half_width >= SAFE_HALF_WIDTH - 1e-3);
+    }
+
+    #[test]
+    fn damped_pointer_parallax_and_fly_to_fov_kick_work() {
+        let mut cam = Camera::new(0.1, 50000.0, false);
+        cam.set_pointer_ndc(1.0, -1.0);
+        for _ in 0..90 {
+            cam.update(1.0 / 60.0);
+        }
+        assert!((cam.parallax_x - 36.0).abs() < 0.25);
+        assert!((cam.parallax_y - 26.0).abs() < 0.25);
+
+        // Reduced motion zeroes pointer parallax immediately
+        cam.set_reduced_motion(true);
+        cam.set_pointer_ndc(0.5, 0.5);
+        cam.update(1.0 / 60.0);
+        assert_eq!(cam.parallax_x, 0.0);
+        assert_eq!(cam.parallax_y, 0.0);
+
+        // fly_to triggers velocity FOV widening and settles back to 46 deg
+        let mut fly_cam = Camera::new(0.1, 50000.0, false);
+        let rest_fov = 46.0_f32.to_radians();
+        fly_cam.fly_to(0.0, 0.0, -4200.0, 700.0);
+        for _ in 0..25 {
+            fly_cam.update(1.0 / 60.0);
+        }
+        assert!(fly_cam.current_fov_rad > rest_fov + 0.15);
+        for _ in 0..180 {
+            fly_cam.update(1.0 / 60.0);
+        }
+        assert!((fly_cam.current_fov_rad - rest_fov).abs() < 1e-3);
     }
 
     #[test]

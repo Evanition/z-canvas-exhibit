@@ -10,6 +10,7 @@ struct FxUniform {
     pulse_params: vec4<f32>,
     fx_flags: vec4<f32>,
     instrument_params: vec4<f32>,
+    inspect_params: vec4<f32>,
 };
 
 struct NodeGpu {
@@ -169,11 +170,16 @@ fn fs_interior(in: InteriorVsOut) -> @location(0) vec4<f32> {
     let time = camera.planes_vel_time.w;
     let z_pos = camera.camera_pos.z;
 
+    let orbit_yaw = fx.inspect_params.x;
+    let orbit_pitch = fx.inspect_params.y;
     let parallax = vec2<f32>(
-        camera.camera_pos.x * 0.0014 + sin(z_pos * 0.0018) * 0.16,
-        camera.camera_pos.y * 0.0014 + cos(z_pos * 0.0018) * 0.12,
+        camera.camera_pos.x * 0.0014 + sin(z_pos * 0.0018) * 0.16 + orbit_yaw * 0.35,
+        camera.camera_pos.y * 0.0014 + cos(z_pos * 0.0018) * 0.12 + orbit_pitch * 0.35,
     );
-    let p = vec2<f32>(in.ndc_pos.x * aspect, in.ndc_pos.y) + parallax;
+    let raw_p = vec2<f32>(in.ndc_pos.x * aspect, in.ndc_pos.y);
+    let oc = cos(orbit_yaw * 0.45);
+    let os = sin(orbit_yaw * 0.45);
+    let p = vec2<f32>(raw_p.x * oc - raw_p.y * os, raw_p.x * os + raw_p.y * oc) + parallax;
 
     // Inverted dark-mode HDR schematic interior (#07090D + parallax blueprint + polar telemetry)
     let bg = vec3<f32>(0.027, 0.035, 0.051);

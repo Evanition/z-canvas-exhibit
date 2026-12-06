@@ -10,7 +10,17 @@ struct FxUniform {
     pulse_params: vec4<f32>,
     fx_flags: vec4<f32>,
     instrument_params: vec4<f32>,
+    inspect_params: vec4<f32>,
 };
+
+fn orbit_vec3(v: vec3<f32>, yaw: f32, pitch: f32) -> vec3<f32> {
+    let cp = cos(pitch);
+    let sp = sin(pitch);
+    let vp = vec3<f32>(v.x, v.y * cp - v.z * sp, v.y * sp + v.z * cp);
+    let cy = cos(yaw);
+    let sy = sin(yaw);
+    return vec3<f32>(vp.x * cy + vp.z * sy, vp.y, -vp.x * sy + vp.z * cy);
+}
 
 struct NodeGpu {
     pos_scale: vec4<f32>,
@@ -232,8 +242,10 @@ fn eval_ca_rule110(uv_01: vec2<f32>, time: f32, node_id: u32, accent: vec3<f32>)
 
 fn eval_sdf_portal(uv_aspect: vec2<f32>, parallax: vec2<f32>, time: f32, node_id: u32, accent: vec3<f32>) -> vec4<f32> {
     let seed_phase = f32(node_id % 17u) * 0.45;
-    let ro = vec3<f32>(parallax.x, parallax.y, 2.05);
-    let rd = normalize(vec3<f32>(uv_aspect - parallax * 0.35, -1.65));
+    let orbit_yaw = fx.inspect_params.x;
+    let orbit_pitch = fx.inspect_params.y;
+    let ro = orbit_vec3(vec3<f32>(parallax.x, parallax.y, 2.05), orbit_yaw, orbit_pitch);
+    let rd = normalize(orbit_vec3(vec3<f32>(uv_aspect - parallax * 0.35, -1.65), orbit_yaw, orbit_pitch));
 
     var t_ray = 0.0;
     var hit = false;
@@ -428,10 +440,14 @@ fn eval_cylindrical_base_plane(s_xz: vec2<f32>, accent: vec3<f32>) -> vec3<f32> 
 fn eval_catoptric_cylinder(uv_aspect: vec2<f32>, parallax: vec2<f32>, accent: vec3<f32>) -> vec4<f32> {
     let cyl_r = 0.36;
     let cyl_h = 1.05;
-    let ro = vec3<f32>(parallax.x * 0.14, 1.55 + parallax.y * 0.06, 2.35);
+    let orbit_yaw = fx.inspect_params.x;
+    let orbit_pitch = fx.inspect_params.y;
+    let ro_base = vec3<f32>(parallax.x * 0.14, 1.55 + parallax.y * 0.06, 2.35);
     let look_target = vec3<f32>(0.0, 0.24, 0.0);
+    let ro = look_target + orbit_vec3(ro_base - look_target, orbit_yaw, orbit_pitch);
     let fwd = normalize(look_target - ro);
-    let right = normalize(cross(fwd, vec3<f32>(0.0, 1.0, 0.0)));
+    let up_ref = select(vec3<f32>(0.0, 1.0, 0.0), vec3<f32>(0.0, 0.0, -1.0), abs(fwd.y) > 0.92);
+    let right = normalize(cross(fwd, up_ref));
     let up = cross(right, fwd);
     let rd = normalize(fwd * 1.48 + right * uv_aspect.x + up * uv_aspect.y);
 
@@ -570,10 +586,14 @@ fn eval_catoptric_cone(uv_aspect: vec2<f32>, parallax: vec2<f32>, accent: vec3<f
     let cos_a = cone_h / slant;
     let sin_a = cone_r / slant;
 
-    let ro = vec3<f32>(parallax.x * 0.10, 2.35, 0.05 + parallax.y * 0.10);
+    let orbit_yaw = fx.inspect_params.x;
+    let orbit_pitch = fx.inspect_params.y;
+    let ro_base = vec3<f32>(parallax.x * 0.10, 2.35, 0.05 + parallax.y * 0.10);
     let look_target = vec3<f32>(0.0, 0.12, 0.0);
+    let ro = look_target + orbit_vec3(ro_base - look_target, orbit_yaw, orbit_pitch);
     let fwd = normalize(look_target - ro);
-    let right = normalize(cross(fwd, vec3<f32>(0.0, 0.0, -1.0)));
+    let up_ref = select(vec3<f32>(0.0, 0.0, -1.0), vec3<f32>(0.0, 1.0, 0.0), abs(fwd.z) > 0.92);
+    let right = normalize(cross(fwd, up_ref));
     let up = cross(right, fwd);
     let rd = normalize(fwd * 1.42 + right * uv_aspect.x + up * uv_aspect.y);
 
@@ -664,8 +684,8 @@ fn rot_so4_xw_yz(v: vec4<f32>, a_xw: f32, a_yz: f32) -> vec4<f32> {
 fn hyper24_sdf(p: vec3<f32>, w_slice: f32, t: f32, seed_phase: f32) -> vec2<f32> {
     let q = rot_so4_xw_yz(
         vec4<f32>(p, w_slice),
-        t * 0.42 + seed_phase,
-        t * 0.31 + seed_phase * 0.7,
+        t * 0.42 + seed_phase + fx.inspect_params.x * 0.45,
+        t * 0.31 + seed_phase * 0.7 + fx.inspect_params.y * 0.45,
     );
     let a = abs(q);
     let m = max(
@@ -711,8 +731,10 @@ fn eval_hyper_slice_4d(
     let seed_phase = f32(node_id % 13u) * 0.37;
     let w_slice = 0.68 * sin(z_pos * 0.0045 + time * 0.35);
 
-    let ro = vec3<f32>(parallax.x * 0.3, parallax.y * 0.3, 2.45);
-    let rd = normalize(vec3<f32>(uv_aspect - parallax * 0.25, -1.75));
+    let orbit_yaw = fx.inspect_params.x;
+    let orbit_pitch = fx.inspect_params.y;
+    let ro = orbit_vec3(vec3<f32>(parallax.x * 0.3, parallax.y * 0.3, 2.45), orbit_yaw, orbit_pitch);
+    let rd = normalize(orbit_vec3(vec3<f32>(uv_aspect - parallax * 0.25, -1.75), orbit_yaw, orbit_pitch));
 
     var t_ray = 0.0;
     var hit = false;
@@ -817,11 +839,13 @@ fn eval_hopf_manifold(
     accent: vec3<f32>,
 ) -> vec4<f32> {
     let seed_phase = f32(node_id % 11u) * 0.43;
-    let a_xw = time * 0.48 + seed_phase;
-    let a_zw = time * 0.33 + z_pos * 0.0012;
+    let orbit_yaw = fx.inspect_params.x;
+    let orbit_pitch = fx.inspect_params.y;
+    let a_xw = time * 0.48 + seed_phase + orbit_yaw * 0.5;
+    let a_zw = time * 0.33 + z_pos * 0.0012 + orbit_pitch * 0.5;
 
-    let ro = vec3<f32>(parallax.x * 0.25, parallax.y * 0.25, 2.85);
-    let rd = normalize(vec3<f32>(uv_aspect - parallax * 0.2, -1.65));
+    let ro = orbit_vec3(vec3<f32>(parallax.x * 0.25, parallax.y * 0.25, 2.85), orbit_yaw, orbit_pitch);
+    let rd = normalize(orbit_vec3(vec3<f32>(uv_aspect - parallax * 0.2, -1.65), orbit_yaw, orbit_pitch));
 
     var t_ray = 0.0;
     var hit = false;
@@ -882,7 +906,8 @@ fn eval_droste_conformal(uv_aspect: vec2<f32>, z_pos: f32, time: f32, accent: ve
         alpha.x * w.x - alpha.y * w.y,
         alpha.x * w.y + alpha.y * w.x,
     );
-    w_prime.x = w_prime.x - (z_pos * 0.003 + time * 0.45);
+    w_prime.x = w_prime.x - (z_pos * 0.003 + time * 0.45 + fx.inspect_params.y * 0.55);
+    w_prime.y = w_prime.y + fx.inspect_params.x * 0.65;
 
     let u_ann = fract((w_prime.x - log(r1)) / scale_ratio);
     let r_mapped = r1 * exp(u_ann * scale_ratio);
@@ -944,13 +969,14 @@ fn eval_loop_blinn_bezier(
 ) -> vec4<f32> {
     // Loop & Blinn (SIGGRAPH 2005) implicit quadratic Bezier u^2 - v < 0 with hardware gradient AA
     let flex = clamp(scroll_vel * 0.00035, -0.42, 0.42) + sin(time * 1.8) * 0.035;
+    let orbit_shift = clamp(fx.inspect_params.xy * 0.22, vec2<f32>(-0.32), vec2<f32>(0.32));
 
     let a0 = vec2<f32>(-0.78, -0.52);
-    let a1 = vec2<f32>(-0.22, 0.72 + flex);
+    let a1 = vec2<f32>(-0.22, 0.72 + flex) + orbit_shift;
     let a2 = vec2<f32>(0.78, 0.52);
 
     let b0 = vec2<f32>(-0.78, 0.52);
-    let b1 = vec2<f32>(0.22, -0.72 - flex);
+    let b1 = vec2<f32>(0.22, -0.72 - flex) - orbit_shift;
     let b2 = vec2<f32>(0.78, -0.52);
 
     // Curve A implicit SDF in screen pixels via uniform-control-flow dpdx/dpdy differentials
@@ -1020,9 +1046,11 @@ fn eval_looking_glass(
     let resolve = clamp(max(focus, lens_interior * 0.82 * focus + lens_interior * 0.25), 0.0, 1.0);
 
     // Far-field geometric hexagonal / diamond emblem
-    let hex_cell = abs(fract(hex_sdf(uv_aspect * 2.6) * 2.0 + 0.5) - 0.5);
+    let orbit_shift = clamp(fx.inspect_params.xy * 0.14, vec2<f32>(-0.22), vec2<f32>(0.22));
+    let uv_far = uv_aspect - orbit_shift * 0.35;
+    let hex_cell = abs(fract(hex_sdf(uv_far * 2.6) * 2.0 + 0.5) - 0.5);
     let hex_lines = 1.0 - smoothstep(0.03, 0.10, hex_cell);
-    let diamond_d = abs(abs(uv_aspect.x) + abs(uv_aspect.y) - 0.76);
+    let diamond_d = abs(abs(uv_far.x) + abs(uv_far.y) - 0.76);
     let diamond = 1.0 - smoothstep(0.015, 0.05, diamond_d);
     let far_pattern = vec3<f32>(0.02, 0.03, 0.058)
         + mix(accent, vec3<f32>(0.36, 0.78, 1.0), 0.45) * (hex_lines * 0.65)
@@ -1030,7 +1058,7 @@ fn eval_looking_glass(
 
     // Near-field / focal Z radial UV warp + Laplacian band cross-modulation -> spiral-eye sigil
     let warp = 1.0 - 0.28 * resolve * exp(-r_raw * r_raw * 1.8);
-    let p_w = uv_aspect * warp;
+    let p_w = (uv_aspect + orbit_shift) * warp;
     let r = max(length(p_w), 0.0005);
     let ang = atan2(p_w.y, p_w.x);
 
@@ -1230,6 +1258,16 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
 
     if (pulse_ring > 0.001) {
         shaded_rgb = mix(shaded_rgb, pulse_color, pulse_ring * 0.18);
+    }
+
+    // Z-layer focus isolation (fx.inspect_params.z = focus_z_rel, fx.inspect_params.w = isolation_strength)
+    let isolation = clamp(fx.inspect_params.w, 0.0, 1.0);
+    if (isolation > 0.001) {
+        let z_sep = smoothstep(90.0, 320.0, abs(in.world_z_rel - fx.inspect_params.z)) * isolation;
+        let iso_luma = dot(shaded_rgb, vec3<f32>(0.299, 0.587, 0.114));
+        let dim_rgb = mix(shaded_rgb, vec3<f32>(iso_luma) * 0.38, 0.65);
+        shaded_rgb = mix(shaded_rgb, dim_rgb, z_sep);
+        shaded_alpha = shaded_alpha * mix(1.0, 0.16, z_sep);
     }
 
     // Screen-space Bayer 8x8 + IGN stipple dither dissolve

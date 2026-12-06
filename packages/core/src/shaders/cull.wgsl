@@ -10,6 +10,7 @@ struct FxUniform {
     pulse_params: vec4<f32>,
     fx_flags: vec4<f32>,
     instrument_params: vec4<f32>,
+    inspect_params: vec4<f32>,
 };
 
 struct NodeGpu {

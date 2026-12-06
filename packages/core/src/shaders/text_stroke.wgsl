@@ -10,6 +10,7 @@ struct FxUniform {
     pulse_params: vec4<f32>,
     fx_flags: vec4<f32>,
     instrument_params: vec4<f32>,
+    inspect_params: vec4<f32>,
 };
 
 struct StrokeGpu {
@@ -66,6 +67,7 @@ struct VsOut {
     @location(5) color: vec4<f32>,
     @location(6) @interpolate(flat) bend_px: f32,
     @location(7) @interpolate(flat) focal_dist_z: f32,
+    @location(8) world_z_rel: f32,
 };
 
 @vertex
@@ -145,6 +147,7 @@ fn vs_main(
         out.color = vec4<f32>(0.0);
         out.bend_px = 0.0;
         out.focal_dist_z = 0.0;
+        out.world_z_rel = 0.0;
         return out;
     }
 
@@ -190,7 +193,7 @@ fn vs_main(
     let scr_offset = t_dir * (cap_sign * cap_pad) + n_dir * (side_sign * side_pad);
     let clip_offset = scr_offset * (2.0 / viewport) * base_clip.w;
 
-    // Relativistic chromatic Doppler shift + Paper/Phosphor ink inversion + LiDAR energy flash
+    // Edge-only velocity chromatic aberration (zero at rest |scroll_vel| < 60.0)
     var stroke_rgb = stroke.color.rgb;
     let theme_invert = fx.instrument_params.x;
     if (theme_invert > 0.5) {
@@ -204,10 +207,13 @@ fn vs_main(
         stroke_rgb = stroke_rgb * 1.12;
     }
     let chroma_strength = clamp(fx.fx_flags.y, 0.0, 2.0);
-    let chroma_shift = chroma_strength * clamp(abs(scroll_vel) / 1800.0, 0.0, 1.0);
+    let vel_t = smoothstep(60.0, 1800.0, abs(scroll_vel));
+    let ndc_mid = 0.5 * (ndc0 + ndc1);
+    let edge_w = smoothstep(0.35, 1.05, length(ndc_mid));
+    let chroma_shift = chroma_strength * vel_t * edge_w;
     if (chroma_shift > 0.001) {
         let doppler = select(vec3<f32>(1.25, 0.42, 0.72), vec3<f32>(0.38, 1.05, 1.32), scroll_vel <= 0.0);
-        stroke_rgb = mix(stroke_rgb, doppler, clamp(chroma_shift * 0.55, 0.0, 0.75));
+        stroke_rgb = mix(stroke_rgb, doppler, clamp(chroma_shift * 0.65, 0.0, 0.80));
     }
     if (pulse_wave > 0.001) {
         let pulse_tint = select(vec3<f32>(1.0, 0.231, 0.0), vec3<f32>(0.55, 1.55, 1.65), theme_invert > 0.5);
@@ -223,6 +229,7 @@ fn vs_main(
     out.color = vec4<f32>(stroke_rgb, clamp(stroke.color.a + pulse_wave * 0.3, 0.0, 1.0));
     out.bend_px = bend_px;
     out.focal_dist_z = abs(camera.camera_pos.z - focal_z);
+    out.world_z_rel = mix(p0.z, p1.z, endpoint);
     return out;
 }
 
@@ -262,8 +269,17 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         discard;
     }
 
-    let final_rgb = in.color.rgb;
-    let final_alpha = in.color.a * alpha_aa;
+    var final_rgb = in.color.rgb;
+    var final_alpha = in.color.a * alpha_aa;
+
+    // Z-Layer Focus Isolation
+    let iso_strength = clamp(fx.inspect_params.w, 0.0, 1.0);
+    if (iso_strength > 0.01) {
+        let z_sep = smoothstep(90.0, 320.0, abs(in.world_z_rel - fx.inspect_params.z)) * iso_strength;
+        let iso_luma = dot(final_rgb, vec3<f32>(0.299, 0.587, 0.114));
+        final_rgb = mix(final_rgb, vec3<f32>(iso_luma), z_sep * 0.72);
+        final_alpha = final_alpha * (1.0 - z_sep * 0.68);
+    }
 
     if (final_alpha < 0.005) {
         discard;

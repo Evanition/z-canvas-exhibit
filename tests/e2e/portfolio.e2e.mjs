@@ -461,6 +461,38 @@ async function main() {
     }
     console.log('[e2e] Theme Invert [I] toggle verified: paper -> phosphor -> paper');
 
+    // Verify CYCLE 01 telemetry readout is visible
+    const cycleEl = page.locator('[data-testid="cycle-value"]');
+    await cycleEl.waitFor({ state: 'visible', timeout: 3000 });
+    const cycleText = (await cycleEl.textContent())?.trim() ?? '';
+    if (!cycleText.includes('CYCLE 01') && !cycleText.includes('01')) {
+      throw new Error(`Expected visible CYCLE 01 readout, got "${cycleText}"`);
+    }
+    console.log(`[e2e] Cycle readout verified: "${cycleText}"`);
+
+    // Verify Z-Depth Scrubber midpoint click moves cameraZ into mid-volume (-6500 < Z < -2500)
+    const scrubber = page.locator('[data-z-scrubber]');
+    const scrubberBox = await scrubber.boundingBox();
+    if (!scrubberBox || scrubberBox.width < 100) {
+      throw new Error(`Expected visible [data-z-scrubber], got ${JSON.stringify(scrubberBox)}`);
+    }
+    await page.mouse.click(
+      scrubberBox.x + scrubberBox.width * 0.5,
+      scrubberBox.y + scrubberBox.height * 0.5
+    );
+    await page.waitForFunction(
+      () => {
+        const zEl = document.querySelector('[data-testid="hud-z-depth"]');
+        if (!zEl) return false;
+        const z = Number(zEl.getAttribute('data-camera-z') ?? 'NaN');
+        return Number.isFinite(z) && z < -2500 && z > -6500;
+      },
+      null,
+      { timeout: 5000 }
+    );
+    const postScrub = await readTelemetry(page);
+    console.log(`[e2e] Z-Depth Scrubber midpoint click verified: Z=${postScrub.cameraZ}`);
+
     // Canonical 1-8 keyboard shortcuts + URL hash routing + browser Back history
     await page.evaluate(() => {
       if (document.activeElement instanceof HTMLElement) {

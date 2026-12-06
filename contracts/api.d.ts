@@ -264,6 +264,12 @@ export declare class InfiniteCanvas {
   /** Switch optical instrument theme ('paper' vs 'phosphor') and optional clear color. */
   setTheme(mode: ThemeMode, background?: ColorInput): void;
 
+  /** Set 3D drag-orbit inspection angles (in radians) for raymarched/raytraced objects and stencil portals. */
+  setOrbit(yaw: number, pitch: number): void;
+
+  /** Isolate a Z-layer plane (`focusZ`) by dimming/desaturating sibling layers; pass `null` or `strength = 0` to disable. */
+  setFocusIsolation(focusZ: number | null, strength?: number): void;
+
   /** Set global depth-scatter intensity multiplier (0 disables scatter). */
   setScatterStrength(value: number): void;
 

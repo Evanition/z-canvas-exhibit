@@ -39,6 +39,7 @@ import {
   OP_POINTER_UP,
   OP_RESIZE,
   OP_SET_FX,
+  OP_SET_ORBIT,
   OP_SET_REDUCED_MOTION,
   OP_SET_SCATTER,
   OP_SET_THEME,
@@ -67,6 +68,7 @@ import {
   encodePointerUpPacket,
   encodeResizePacket,
   encodeSetFx,
+  encodeSetOrbit,
   encodeSetReducedMotionPacket,
   encodeSetScatterPacket,
   encodeSetTheme,
@@ -547,6 +549,28 @@ describe('protocol binary command packet round-trip (all 12 opcodes)', () => {
       expect(customTheme.background[3]).toBe(1);
     }
   });
+
+  it('round-trips OP_SET_ORBIT (17) including NaN unchanged slots', () => {
+    const orbitBuf = encodeSetOrbit(0.45, -0.25, -4200, 0.85);
+    expect(orbitBuf.byteLength).toBe(20);
+    const decoded = decodeCommandPacket(orbitBuf);
+    expect(decoded.op).toBe(OP_SET_ORBIT);
+    if (decoded.op === OP_SET_ORBIT) {
+      expect(decoded.yaw).toBeCloseTo(0.45, 5);
+      expect(decoded.pitch).toBeCloseTo(-0.25, 5);
+      expect(decoded.focusZ).toBe(-4200);
+      expect(decoded.isolationStrength).toBeCloseTo(0.85, 5);
+    }
+
+    const partial = decodeCommandPacket(encodeSetOrbit(Number.NaN, Number.NaN, -1050, 0));
+    expect(partial.op).toBe(OP_SET_ORBIT);
+    if (partial.op === OP_SET_ORBIT) {
+      expect(Number.isNaN(partial.yaw)).toBe(true);
+      expect(Number.isNaN(partial.pitch)).toBe(true);
+      expect(partial.focusZ).toBe(-1050);
+      expect(partial.isolationStrength).toBe(0);
+    }
+  });
 });
 
 describe('addText UTF-8 buffer encoding', () => {
@@ -724,13 +748,48 @@ describe('WebGPUUnsupportedError fallback check', () => {
     canvas.triggerPulse(-4200);
     canvas.setFxOptions({ vortexEnabled: true, chromaticStrength: 1.0, warpStrength: 0.8 });
     canvas.setTheme('phosphor');
+    canvas.setOrbit(0.35, -0.2);
+    canvas.setFocusIsolation(-4200, 0.75);
+    canvas.setFocusIsolation(null);
 
-    const themeCall = posted[posted.length - 1]!;
+    const clearFocusCall = posted[posted.length - 1]!;
+    expect(clearFocusCall.message).toBeInstanceOf(ArrayBuffer);
+    expect(clearFocusCall.transfer).toEqual([clearFocusCall.message]);
+    const decodedClearFocus = decodeCommandPacket(clearFocusCall.message as ArrayBuffer);
+    expect(decodedClearFocus.op).toBe(OP_SET_ORBIT);
+    if (decodedClearFocus.op === OP_SET_ORBIT) {
+      expect(Number.isNaN(decodedClearFocus.yaw)).toBe(true);
+      expect(Number.isNaN(decodedClearFocus.pitch)).toBe(true);
+      expect(decodedClearFocus.focusZ).toBe(0);
+      expect(decodedClearFocus.isolationStrength).toBe(0);
+    }
+
+    const focusCall = posted[posted.length - 2]!;
+    const decodedFocus = decodeCommandPacket(focusCall.message as ArrayBuffer);
+    expect(decodedFocus.op).toBe(OP_SET_ORBIT);
+    if (decodedFocus.op === OP_SET_ORBIT) {
+      expect(Number.isNaN(decodedFocus.yaw)).toBe(true);
+      expect(Number.isNaN(decodedFocus.pitch)).toBe(true);
+      expect(decodedFocus.focusZ).toBe(-4200);
+      expect(decodedFocus.isolationStrength).toBeCloseTo(0.75, 5);
+    }
+
+    const orbitCall = posted[posted.length - 3]!;
+    const decodedOrbit = decodeCommandPacket(orbitCall.message as ArrayBuffer);
+    expect(decodedOrbit.op).toBe(OP_SET_ORBIT);
+    if (decodedOrbit.op === OP_SET_ORBIT) {
+      expect(decodedOrbit.yaw).toBeCloseTo(0.35, 5);
+      expect(decodedOrbit.pitch).toBeCloseTo(-0.2, 5);
+      expect(Number.isNaN(decodedOrbit.focusZ)).toBe(true);
+      expect(decodedOrbit.isolationStrength).toBe(-1);
+    }
+
+    const themeCall = posted[posted.length - 4]!;
     expect(themeCall.message).toBeInstanceOf(ArrayBuffer);
     expect(themeCall.transfer).toEqual([themeCall.message]);
     expect(decodeCommandPacket(themeCall.message as ArrayBuffer).op).toBe(OP_SET_THEME);
 
-    const fxCall = posted[posted.length - 2]!;
+    const fxCall = posted[posted.length - 5]!;
     expect(fxCall.message).toBeInstanceOf(ArrayBuffer);
     expect(fxCall.transfer).toEqual([fxCall.message]);
     const decodedFxCall = decodeCommandPacket(fxCall.message as ArrayBuffer);

@@ -10,6 +10,7 @@ struct FxUniform {
     pulse_params: vec4<f32>,
     fx_flags: vec4<f32>,
     instrument_params: vec4<f32>,
+    inspect_params: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> camera: CameraUniform;
@@ -107,6 +108,18 @@ fn fs_main(@builtin(position) frag_coord: vec4<f32>) -> @location(0) vec4<f32> {
                 out_alpha = gauge_a;
             }
         }
+    }
+
+    // 3. Edge-Only Velocity Chromatic Dispersion Halo (zero at rest)
+    let vel_t = smoothstep(60.0, 2000.0, abs(camera.planes_vel_time.z));
+    let chroma_strength = clamp(fx.fx_flags.y, 0.0, 2.0);
+    let edge_ndc = length(c / (0.5 * phys_size));
+    let edge_halo = smoothstep(0.62, 1.28, edge_ndc) * vel_t * chroma_strength;
+    if (edge_halo > 0.005) {
+        let fringe = select(vec3<f32>(0.84, 0.22, 0.02), vec3<f32>(0.18, 0.62, 1.15), camera.planes_vel_time.z <= 0.0);
+        let halo_a = clamp(edge_halo * 0.22, 0.0, 0.28);
+        out_rgb = mix(out_rgb, fringe, select(0.5, 1.0, out_alpha < 0.01));
+        out_alpha = max(out_alpha, halo_a);
     }
 
     if (out_alpha < 0.004) {
