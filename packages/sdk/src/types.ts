@@ -69,6 +69,8 @@ export interface NodeConfig {
   visible?: boolean;
   /** Mark this node as a WebGPU hardware Stencil-Buffer Portal aperture (default: false). */
   portal?: boolean;
+  /** 3-bit Stencil Portal room ID (1..6; defaults to 1 when `portal: true`). */
+  portalId?: number;
   /** Procedural fragment shader variant for this node (default: 'standard'). */
   shaderKind?: NodeShaderKind;
 }

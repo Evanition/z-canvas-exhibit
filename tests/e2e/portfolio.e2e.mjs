@@ -608,48 +608,73 @@ async function main() {
     }
     console.log(`[e2e] Keyboard W/S stepping verified: after W=${postW.cameraZ}, after S=${postS.cameraZ}`);
 
-    // Detail overlay open & close via Escape and [data-overlay-close], plus Inspector drawer mutual exclusion
+    // Volumetric 3D Project Portal Z-Room & [data-volumetric-bar] + Inspector drawer mutual exclusion
     await page.keyboard.press('3');
     await waitForCameraConverge(page, -4200, 30, 8000);
 
-    // Open Inspector drawer first, then open detail overlay -> drawer must auto-close
+    // Open Inspector drawer first, then enter Project Portal -> drawer must auto-close
     await drawerToggle.click();
     await drawerPanel.waitFor({ state: 'visible', timeout: 3000 });
 
     await page.locator('[data-a11y-project]').first().evaluate((el) => el.click());
-    await page.locator('.detail-card').waitFor({ state: 'visible', timeout: 5000 });
+    const volumetricBar = page.locator('[data-volumetric-bar]');
+    await volumetricBar.waitFor({ state: 'visible', timeout: 5000 });
     await drawerPanel.waitFor({ state: 'hidden', timeout: 3000 });
-    const overlayContent = await page.evaluate(() => {
-      const card = document.querySelector('.detail-card');
-      const title = card?.querySelector('.detail-title')?.textContent?.trim() ?? '';
-      const metricCount = card?.querySelectorAll('.detail-metric').length ?? 0;
-      const code = card?.querySelector('.detail-code')?.textContent?.trim() ?? '';
-      return { title, metricCount, hasCode: code.length > 0 };
-    });
-    console.log('[e2e] Detail overlay opened (drawer auto-closed):', JSON.stringify(overlayContent));
-    if (!overlayContent.title || overlayContent.metricCount < 1 || !overlayContent.hasCode) {
-      throw new Error(`Detail overlay missing expected title/metrics/code: ${JSON.stringify(overlayContent)}`);
+    // Wait for 760ms fly-through animation into the Talk to Drone stencil Z-room (proj.z - 220 = -4214)
+    const portalStats = await waitForCameraConverge(page, -4214, 35, 5000);
+    await page.waitForTimeout(350);
+    const barText = (await volumetricBar.textContent())?.trim() ?? '';
+    console.log(
+      `[e2e] Volumetric 3D Project Portal entered (Z=${portalStats.cameraZ}, drawer auto-closed):`,
+      barText.slice(0, 120)
+    );
+    if (!barText.includes('Talk to Drone') && !barText.includes('TALK TO DRONE')) {
+      throw new Error(`Expected volumetric bar for Talk to Drone, got "${barText}"`);
     }
+    // Confirm zero dimmed modal backdrop and no legacy .detail-card HTML sidebar
+    const volumetricDomCheck = await page.evaluate(() => {
+      const overlayRoot = document.getElementById('overlay-root');
+      const bg = overlayRoot ? getComputedStyle(overlayRoot).backgroundColor : '';
+      return {
+        hasDetailCard: Boolean(document.querySelector('.detail-card')),
+        hasBackdrop: Boolean(document.querySelector('.overlay-backdrop, [data-overlay-backdrop]')),
+        overlayBg: bg,
+      };
+    });
+    if (
+      volumetricDomCheck.hasDetailCard ||
+      volumetricDomCheck.hasBackdrop ||
+      (volumetricDomCheck.overlayBg !== 'rgba(0, 0, 0, 0)' && volumetricDomCheck.overlayBg !== 'transparent')
+    ) {
+      throw new Error(
+        `Expected zero dimmed modal backdrop & no .detail-card, got ${JSON.stringify(volumetricDomCheck)}`
+      );
+    }
+    const portalRoomShot = path.join(SCREENSHOT_DIR, 'portal-room.png');
+    await page.screenshot({ path: portalRoomShot });
+    console.log(`[e2e] Captured ${portalRoomShot}`);
 
-    // Opening Inspector drawer while detail overlay is open must close the detail overlay
+    // Opening Inspector drawer while volumetric inspection is open must close the volumetric bar
     await drawerToggle.click();
     await drawerPanel.waitFor({ state: 'visible', timeout: 3000 });
-    await page.locator('.detail-card').waitFor({ state: 'detached', timeout: 3000 });
+    await volumetricBar.waitFor({ state: 'detached', timeout: 3000 });
     await drawerToggle.click();
     await drawerPanel.waitFor({ state: 'hidden', timeout: 3000 });
-    console.log('[e2e] Inspector drawer / side-inspector mutual exclusion verified');
+    console.log('[e2e] Inspector drawer / volumetric bar mutual exclusion verified');
 
     await page.locator('[data-a11y-project]').first().evaluate((el) => el.click());
-    await page.locator('.detail-card').waitFor({ state: 'visible', timeout: 5000 });
+    await volumetricBar.waitFor({ state: 'visible', timeout: 5000 });
+    await page.waitForTimeout(250);
     await page.keyboard.press('Escape');
-    await page.locator('.detail-card').waitFor({ state: 'detached', timeout: 3000 });
-    console.log('[e2e] Detail overlay closed via Escape');
+    await volumetricBar.waitFor({ state: 'detached', timeout: 3000 });
+    const postEscStats = await waitForCameraConverge(page, -4200, 35, 5000);
+    console.log(`[e2e] Volumetric portal exited cleanly via Escape back to Chamber 3 (Z=${postEscStats.cameraZ})`);
 
     await page.locator('[data-a11y-project]').nth(1).evaluate((el) => el.click());
-    await page.locator('.detail-card').waitFor({ state: 'visible', timeout: 5000 });
+    await volumetricBar.waitFor({ state: 'visible', timeout: 5000 });
     await page.locator('[data-overlay-close]').click();
-    await page.locator('.detail-card').waitFor({ state: 'detached', timeout: 3000 });
-    console.log('[e2e] Detail overlay reopened and closed via [data-overlay-close]');
+    await volumetricBar.waitFor({ state: 'detached', timeout: 3000 });
+    console.log('[e2e] Volumetric portal re-entered and exited via [data-overlay-close]');
 
     await context.close();
 

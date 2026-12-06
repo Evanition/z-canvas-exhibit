@@ -321,6 +321,36 @@ impl Scene {
         self.strokes_dirty = false;
         self.glyphs_dirty = false;
     }
+
+    /// Remove all nodes, strokes, and bitpack glyphs belonging to `group_id` / `chamber_id`.
+    pub fn clear_group(&mut self, group_id: u32) {
+        let nodes_before = self.nodes.len();
+        self.nodes.retain(|n| n.chamber_id != group_id);
+        if self.nodes.len() != nodes_before {
+            self.node_index_by_id.clear();
+            for (idx, n) in self.nodes.iter().enumerate() {
+                self.node_index_by_id.insert(n.id, idx);
+            }
+            if let Some(hid) = self.hovered_node_id {
+                if !self.node_index_by_id.contains_key(&hid) {
+                    self.hovered_node_id = None;
+                }
+            }
+            self.nodes_dirty = true;
+        }
+
+        let strokes_before = self.strokes.len();
+        self.strokes.retain(|s| s.group_id != group_id);
+        if self.strokes.len() != strokes_before {
+            self.strokes_dirty = true;
+        }
+
+        let glyphs_before = self.glyphs.len();
+        self.glyphs.retain(|g| g.chamber_id != group_id);
+        if self.glyphs.len() != glyphs_before {
+            self.glyphs_dirty = true;
+        }
+    }
 }
 
 #[cfg(test)]
@@ -426,5 +456,85 @@ mod tests {
         assert_eq!(gpu.len(), 1);
         assert!((gpu[0].pos_scale[2] - (-50.0)).abs() < 1e-4);
         assert_eq!(gpu[0].extra[0].to_bits(), 7);
+    }
+
+    #[test]
+    fn clear_group_removes_only_matching_nodes_strokes_and_glyphs() {
+        let mut scene = Scene::new();
+        let mut n1 = make_node(1, 0.0, 0.0, -100.0, 100.0, 100.0, NODE_FLAG_VISIBLE);
+        n1.chamber_id = 900;
+        let mut n2 = make_node(2, 10.0, 0.0, -200.0, 100.0, 100.0, NODE_FLAG_VISIBLE);
+        n2.chamber_id = 1;
+        scene.add_node(n1);
+        scene.add_node(n2);
+        scene.set_hovered_node(Some(1));
+        scene.nodes_dirty = false;
+
+        scene.add_strokes(crate::font_data::generate_anamorphic_strokes(
+            10,
+            "AB",
+            0.0,
+            0.0,
+            -100.0,
+            24.0,
+            [1.0; 4],
+            -100.0,
+            0.05,
+            900,
+        ));
+        scene.add_strokes(crate::font_data::generate_anamorphic_strokes(
+            11,
+            "CD",
+            0.0,
+            0.0,
+            -200.0,
+            24.0,
+            [1.0; 4],
+            -200.0,
+            0.05,
+            1,
+        ));
+        scene.strokes_dirty = false;
+
+        scene.add_glyphs(crate::font_data::generate_bitpack_glyphs(
+            20,
+            "EF",
+            0.0,
+            0.0,
+            -100.0,
+            16.0,
+            [1.0; 4],
+            0.05,
+            900,
+        ));
+        scene.add_glyphs(crate::font_data::generate_bitpack_glyphs(
+            21,
+            "GH",
+            0.0,
+            0.0,
+            -200.0,
+            16.0,
+            [1.0; 4],
+            0.05,
+            1,
+        ));
+        scene.glyphs_dirty = false;
+
+        scene.clear_group(900);
+
+        assert_eq!(scene.nodes.len(), 1);
+        assert_eq!(scene.nodes[0].id, 2);
+        assert!(scene.get_node(1).is_none());
+        assert_eq!(scene.get_node(2).map(|n| n.id), Some(2));
+        assert_eq!(scene.hovered_node_id, None);
+        assert!(scene.nodes_dirty);
+
+        assert!(!scene.strokes.is_empty());
+        assert!(scene.strokes.iter().all(|s| s.group_id == 1));
+        assert!(scene.strokes_dirty);
+
+        assert!(!scene.glyphs.is_empty());
+        assert!(scene.glyphs.iter().all(|g| g.chamber_id == 1));
+        assert!(scene.glyphs_dirty);
     }
 }

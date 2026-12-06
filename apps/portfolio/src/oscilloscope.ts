@@ -7,12 +7,17 @@ export interface OscilloscopeCallbacks {
   readSamples: (leftOut: Float32Array<ArrayBuffer>, rightOut: Float32Array<ArrayBuffer>) => boolean;
 }
 
+export interface OscilloscopeOpenOptions {
+  docked?: boolean;
+}
+
 export interface OscilloscopeController {
-  open: (initialMode?: ScopeMode) => Promise<void>;
+  open: (initialMode?: ScopeMode, options?: OscilloscopeOpenOptions) => Promise<void>;
   close: () => void;
   isOpen: () => boolean;
   getMode: () => ScopeMode;
   setMode: (mode: ScopeMode) => void;
+  setDocked: (docked: boolean) => void;
   destroy: () => void;
 }
 
@@ -181,6 +186,7 @@ export function createOscilloscopeOverlay(
   callbacks: OscilloscopeCallbacks
 ): OscilloscopeController {
   let openState = false;
+  let dockedState = false;
   let currentMode: ScopeMode = 'lissajous';
   let rafId: number | null = null;
   let resizeObserver: ResizeObserver | null = null;
@@ -527,19 +533,32 @@ export function createOscilloscopeOverlay(
       syncModeButtons();
     },
 
-    async open(initialMode?: ScopeMode): Promise<void> {
+    setDocked(docked: boolean): void {
+      dockedState = docked;
+      container.classList.toggle('is-docked', docked);
+      const expandBtn = container.querySelector<HTMLButtonElement>('[data-scope-expand]');
+      if (expandBtn) {
+        expandBtn.textContent = docked ? 'Expand' : 'Dock';
+        expandBtn.setAttribute('aria-pressed', String(!docked));
+      }
+    },
+
+    async open(initialMode?: ScopeMode, options: OscilloscopeOpenOptions = {}): Promise<void> {
       if (initialMode) {
         currentMode = initialMode;
       }
+      dockedState = Boolean(options.docked);
       if (openState) {
+        this.setDocked(dockedState);
         syncModeButtons();
         return;
       }
 
       openState = true;
       container.hidden = false;
+      container.classList.toggle('is-docked', dockedState);
       container.innerHTML = `
-        <div class="scope-frame" role="dialog" aria-modal="true" aria-label="XY Vector Phosphor Oscilloscope">
+        <div class="scope-frame" role="dialog" aria-modal="${dockedState ? 'false' : 'true'}" aria-label="XY Vector Phosphor Oscilloscope">
           <div class="scope-topbar">
             <div class="scope-brand">
               <span class="scope-kicker">STANDALONE XY PHOSPHOR TRACE</span>
@@ -550,7 +569,10 @@ export function createOscilloscopeOverlay(
               <button type="button" class="scope-btn" data-scope-mode="lorenz" aria-pressed="false">LORENZ</button>
               <button type="button" class="scope-btn" data-scope-mode="thomas" aria-pressed="false">THOMAS</button>
             </div>
-            <button type="button" class="scope-btn scope-exit-btn" data-scope-exit>Exit Scope [O / Esc]</button>
+            <div class="scope-actions">
+              <button type="button" class="scope-btn" data-scope-expand aria-pressed="${String(!dockedState)}">${dockedState ? 'Expand' : 'Dock'}</button>
+              <button type="button" class="scope-btn scope-exit-btn" data-scope-exit>Exit Scope [O / Esc]</button>
+            </div>
           </div>
           <canvas id="oscilloscope-canvas" class="oscilloscope-canvas"></canvas>
           <div class="scope-footer">Move pointer across scope to modulate attractor parameters</div>
@@ -560,6 +582,7 @@ export function createOscilloscopeOverlay(
       canvasEl = container.querySelector<HTMLCanvasElement>('#oscilloscope-canvas')!;
       backendLabelEl = container.querySelector<HTMLElement>('[data-scope-backend]')!;
       modeBtns = Array.from(container.querySelectorAll<HTMLButtonElement>('[data-scope-mode]'));
+      const expandBtn = container.querySelector<HTMLButtonElement>('[data-scope-expand]')!;
       const exitBtn = container.querySelector<HTMLButtonElement>('[data-scope-exit]')!;
       syncModeButtons();
 
@@ -594,6 +617,11 @@ export function createOscilloscopeOverlay(
         });
       }
 
+      expandBtn.addEventListener('click', () => {
+        this.setDocked(!dockedState);
+        window.setTimeout(updateCanvasSize, 0);
+      });
+
       exitBtn.addEventListener('click', () => {
         callbacks.onExit();
       });
@@ -626,7 +654,9 @@ export function createOscilloscopeOverlay(
     close(): void {
       if (!openState) return;
       openState = false;
+      dockedState = false;
       cleanupGpu();
+      container.classList.remove('is-docked');
       container.hidden = true;
       container.innerHTML = '';
       canvasEl = null;

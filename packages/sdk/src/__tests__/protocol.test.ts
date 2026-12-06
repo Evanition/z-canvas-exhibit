@@ -15,6 +15,8 @@ import {
   NODE_FLAG_INTERACTIVE,
   NODE_FLAG_PORTAL,
   NODE_FLAG_VISIBLE,
+  NODE_PORTAL_ID_MASK,
+  NODE_PORTAL_ID_SHIFT,
   NODE_KIND_CA_RULE110,
   NODE_KIND_CATOPTRIC_CONE,
   NODE_KIND_CATOPTRIC_CYLINDER,
@@ -32,6 +34,7 @@ import {
   OP_ADD_LINE,
   OP_ADD_NODE,
   OP_ADD_PROCEDURAL,
+  OP_CLEAR_GROUP,
   OP_DESTROY,
   OP_FLY_TO,
   OP_KEY_STEP,
@@ -41,6 +44,7 @@ import {
   OP_RESIZE,
   OP_SET_FX,
   OP_SET_ORBIT,
+  OP_SET_PORTAL_ROOM,
   OP_SET_REDUCED_MOTION,
   OP_SET_SCATTER,
   OP_SET_THEME,
@@ -61,6 +65,7 @@ import {
   encodeAddLinePacket,
   encodeAddNodePacket,
   encodeAddProcedural,
+  encodeClearGroup,
   encodeDestroyPacket,
   encodeFlyToPacket,
   encodeKeyStepPacket,
@@ -70,6 +75,7 @@ import {
   encodeResizePacket,
   encodeSetFx,
   encodeSetOrbit,
+  encodeSetPortalRoom,
   encodeSetReducedMotionPacket,
   encodeSetScatterPacket,
   encodeSetTheme,
@@ -511,15 +517,34 @@ describe('protocol binary command packet round-trip (all 12 opcodes)', () => {
     expect(portalNode.op).toBe(OP_ADD_NODE);
     if (portalNode.op === OP_ADD_NODE) {
       expect(portalNode.flags & NODE_FLAG_PORTAL).toBe(NODE_FLAG_PORTAL);
+      expect((portalNode.flags & NODE_PORTAL_ID_MASK) >>> NODE_PORTAL_ID_SHIFT).toBe(1);
       expect(portalNode.flags & (NODE_FLAG_VISIBLE | NODE_FLAG_INTERACTIVE)).toBe(
         NODE_FLAG_VISIBLE | NODE_FLAG_INTERACTIVE
       );
     }
 
+    const portalRoom5 = decodeCommandPacket(
+      encodeAddNodePacket(14, {
+        x: 0,
+        y: 0,
+        z: -4200,
+        width: 240,
+        height: 180,
+        portal: true,
+        portalId: 5,
+      })
+    );
+    expect(portalRoom5.op).toBe(OP_ADD_NODE);
+    if (portalRoom5.op === OP_ADD_NODE) {
+      expect(portalRoom5.flags & NODE_FLAG_PORTAL).toBe(NODE_FLAG_PORTAL);
+      expect((portalRoom5.flags & NODE_PORTAL_ID_MASK) >>> NODE_PORTAL_ID_SHIFT).toBe(5);
+    }
+
     const nonPortal = decodeCommandPacket(
-      encodeAddNodePacket(13, { x: 0, y: 0, z: 0, width: 10, height: 10 })
+      encodeAddNodePacket(13, { x: 0, y: 0, z: 0, width: 10, height: 10, portalId: 4 })
     );
     expect(nonPortal.op === OP_ADD_NODE && (nonPortal.flags & NODE_FLAG_PORTAL)).toBe(0);
+    expect(nonPortal.op === OP_ADD_NODE && (nonPortal.flags & NODE_PORTAL_ID_MASK)).toBe(0);
 
     const paperTheme = decodeCommandPacket(encodeSetTheme('paper'));
     expect(paperTheme.op).toBe(OP_SET_THEME);
@@ -572,6 +597,31 @@ describe('protocol binary command packet round-trip (all 12 opcodes)', () => {
       expect(partial.focusZ).toBe(-1050);
       expect(partial.isolationStrength).toBe(0);
     }
+  });
+
+  it('round-trips OP_SET_PORTAL_ROOM (18) and OP_CLEAR_GROUP (19)', () => {
+    const enterRoom = encodeSetPortalRoom(4, 0.85);
+    expect(enterRoom.byteLength).toBe(12);
+    const decodedRoom = decodeCommandPacket(enterRoom);
+    expect(decodedRoom.op).toBe(OP_SET_PORTAL_ROOM);
+    if (decodedRoom.op === OP_SET_PORTAL_ROOM) {
+      expect(decodedRoom.roomId).toBe(4);
+      expect(decodedRoom.roomFade).toBeCloseTo(0.85, 5);
+    }
+
+    const exitRoom = decodeCommandPacket(encodeSetPortalRoom(0));
+    expect(exitRoom).toEqual({
+      op: OP_SET_PORTAL_ROOM,
+      roomId: 0,
+      roomFade: 1.0,
+    });
+
+    const clearGroupBuf = encodeClearGroup(0x8000_0099);
+    expect(clearGroupBuf.byteLength).toBe(8);
+    expect(decodeCommandPacket(clearGroupBuf)).toEqual({
+      op: OP_CLEAR_GROUP,
+      groupId: 0x8000_0099,
+    });
   });
 });
 
@@ -753,8 +803,28 @@ describe('WebGPUUnsupportedError fallback check', () => {
     canvas.setOrbit(0.35, -0.2);
     canvas.setFocusIsolation(-4200, 0.75);
     canvas.setFocusIsolation(null);
+    canvas.setPortalRoom(3, 0.9);
+    canvas.clearGroup(99);
 
-    const clearFocusCall = posted[posted.length - 1]!;
+    const clearGroupCall = posted[posted.length - 1]!;
+    expect(clearGroupCall.message).toBeInstanceOf(ArrayBuffer);
+    expect(clearGroupCall.transfer).toEqual([clearGroupCall.message]);
+    expect(decodeCommandPacket(clearGroupCall.message as ArrayBuffer)).toEqual({
+      op: OP_CLEAR_GROUP,
+      groupId: 99,
+    });
+
+    const portalRoomCall = posted[posted.length - 2]!;
+    expect(portalRoomCall.message).toBeInstanceOf(ArrayBuffer);
+    expect(portalRoomCall.transfer).toEqual([portalRoomCall.message]);
+    const decodedPortalRoomCall = decodeCommandPacket(portalRoomCall.message as ArrayBuffer);
+    expect(decodedPortalRoomCall.op).toBe(OP_SET_PORTAL_ROOM);
+    if (decodedPortalRoomCall.op === OP_SET_PORTAL_ROOM) {
+      expect(decodedPortalRoomCall.roomId).toBe(3);
+      expect(decodedPortalRoomCall.roomFade).toBeCloseTo(0.9, 5);
+    }
+
+    const clearFocusCall = posted[posted.length - 3]!;
     expect(clearFocusCall.message).toBeInstanceOf(ArrayBuffer);
     expect(clearFocusCall.transfer).toEqual([clearFocusCall.message]);
     const decodedClearFocus = decodeCommandPacket(clearFocusCall.message as ArrayBuffer);
@@ -766,7 +836,7 @@ describe('WebGPUUnsupportedError fallback check', () => {
       expect(decodedClearFocus.isolationStrength).toBe(0);
     }
 
-    const focusCall = posted[posted.length - 2]!;
+    const focusCall = posted[posted.length - 4]!;
     const decodedFocus = decodeCommandPacket(focusCall.message as ArrayBuffer);
     expect(decodedFocus.op).toBe(OP_SET_ORBIT);
     if (decodedFocus.op === OP_SET_ORBIT) {
@@ -776,7 +846,7 @@ describe('WebGPUUnsupportedError fallback check', () => {
       expect(decodedFocus.isolationStrength).toBeCloseTo(0.75, 5);
     }
 
-    const orbitCall = posted[posted.length - 3]!;
+    const orbitCall = posted[posted.length - 5]!;
     const decodedOrbit = decodeCommandPacket(orbitCall.message as ArrayBuffer);
     expect(decodedOrbit.op).toBe(OP_SET_ORBIT);
     if (decodedOrbit.op === OP_SET_ORBIT) {
@@ -786,12 +856,12 @@ describe('WebGPUUnsupportedError fallback check', () => {
       expect(decodedOrbit.isolationStrength).toBe(-1);
     }
 
-    const themeCall = posted[posted.length - 4]!;
+    const themeCall = posted[posted.length - 6]!;
     expect(themeCall.message).toBeInstanceOf(ArrayBuffer);
     expect(themeCall.transfer).toEqual([themeCall.message]);
     expect(decodeCommandPacket(themeCall.message as ArrayBuffer).op).toBe(OP_SET_THEME);
 
-    const fxCall = posted[posted.length - 5]!;
+    const fxCall = posted[posted.length - 7]!;
     expect(fxCall.message).toBeInstanceOf(ArrayBuffer);
     expect(fxCall.transfer).toEqual([fxCall.message]);
     const decodedFxCall = decodeCommandPacket(fxCall.message as ArrayBuffer);

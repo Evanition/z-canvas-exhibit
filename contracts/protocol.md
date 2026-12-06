@@ -79,6 +79,7 @@ Stored in a storage buffer (`array<NodeGpu>`) for instanced / indirect quad rend
   - `1 << 2` (`0x04`): `NODE_FLAG_HOVERED`
   - `1 << 3` (`0x08`): `NODE_FLAG_SELECTED`
   - `1 << 8` (`0x100`): `NODE_FLAG_PORTAL` (WebGPU hardware Stencil-Buffer Portal aperture)
+  - Bits `9..11` (`NODE_PORTAL_ID_SHIFT = 9`, `NODE_PORTAL_ID_MASK = 0xE00`, decoded in WGSL as `(flags >> 9u) & 0x7u`): 3-bit portal stencil ID `1..6` when `NODE_FLAG_PORTAL` is set (defaults to `1` if `portal: true` and `portalId` is omitted)
   - Bits `4..7` (`NODE_KIND_SHIFT = 4`, `NODE_KIND_MASK = 0xF0`, decoded in WGSL as `(flags >> 4u) & 0xFu`):
     - `0`: `NODE_KIND_STANDARD` (`'standard'`) — default SDF rounded card
     - `1`: `NODE_KIND_CA_RULE110` (`'ca-rule110'`) — bitwise Elementary Cellular Automaton / XOR lattice
@@ -228,9 +229,9 @@ struct DrawIndirectArgs {
 
 ---
 
-### 2.6 `FxUniform` (64 bytes)
+### 2.6 `FxUniform` (80 bytes)
 
-Optional post/field FX, Precision Optical Instrument, and 3D Volumetric Inspection uniform buffer for Z-space LiDAR shockwave pulses, vortex curl particles, chromatic aberration, Z-warp, metric mode, optical reticle/theme state, and 3D drag-orbit / Z-layer focus isolation.
+Optional post/field FX, Precision Optical Instrument, 3D Volumetric Inspection, and Per-Project Stencil Z-Room uniform buffer for Z-space LiDAR shockwave pulses, vortex curl particles, chromatic aberration, Z-warp, metric mode, optical reticle/theme state, 3D drag-orbit / Z-layer focus isolation, and stencil portal room transitions.
 
 | Byte Offset | Rust Field | Rust Type | WGSL Field | WGSL Type | Semantics |
 |---:|---|---|---|---|---|
@@ -238,6 +239,7 @@ Optional post/field FX, Precision Optical Instrument, and 3D Volumetric Inspecti
 | 16 | `fx_flags` | `[f32; 4]` | `fx_flags` | `vec4<f32>` | `(vortex_enabled, chromatic_strength, particle_count_f32, metric_mode)` — `metric_mode`: `0.0` = `'euclidean'`, `1.0` = `'hyperbolic'` ($H^3$), `2.0` = `'nil'` ($\mathrm{Nil}$) (Coulon, Matsumoto, Segerman & Trettel 2022) |
 | 32 | `instrument_params` | `[f32; 4]` | `instrument_params` | `vec4<f32>` | `(theme_invert, detent_lock, hover_active, fov_rad)` — `theme_invert`: `0.0` = Warm Architectural Paper & Obsidian Ink (`#F2EFE9` / `#111111` / `#FF3B00`), `1.0` = Inverted HDR Dark Phosphor (`#07090D`); `detent_lock`: `[0.0, 1.0]` magnetic focal-plane lock strength; `hover_active`: `0.0` or `1.0` on interactive hover; `fov_rad`: dynamic vertical FOV in radians |
 | 48 | `inspect_params` | `[f32; 4]` | `inspect_params` | `vec4<f32>` | `(orbit_yaw, orbit_pitch, focus_z_rel, focus_isolation_strength)` — `orbit_yaw`, `orbit_pitch`: radians for interactive 3D drag-orbit rotation of raymarched/raytraced objects and stencil portals; `focus_z_rel`: `(focus_z_f64 - origin_shift_f64) as f32` active Z-slice plane; `focus_isolation_strength`: `[0.0, 1.0]` strength to dim/desaturate sibling Z-layers outside `focus_z_rel` |
+| 64 | `portal_params` | `[f32; 4]` | `portal_params` | `vec4<f32>` | `(active_portal_room, portal_room_fade, _pad0, _pad1)` — `active_portal_room`: `0.0` (outside) or `1.0..6.0` (inside project Z-room, lifting stencil clipping); `portal_room_fade`: `[0.0, 1.0]` room transition fade |
 
 ```rust
 #[repr(C)]
@@ -247,8 +249,9 @@ pub struct FxUniform {
     pub fx_flags: [f32; 4],
     pub instrument_params: [f32; 4],
     pub inspect_params: [f32; 4],
+    pub portal_params: [f32; 4],
 }
-const _: () = assert!(std::mem::size_of::<FxUniform>() == 64);
+const _: () = assert!(std::mem::size_of::<FxUniform>() == 80);
 ```
 
 ```wgsl
@@ -257,6 +260,7 @@ struct FxUniform {
     fx_flags: vec4<f32>,
     instrument_params: vec4<f32>,
     inspect_params: vec4<f32>,
+    portal_params: vec4<f32>,
 };
 ```
 
@@ -325,6 +329,8 @@ For integer/ID slots marked `u32_bits`, JavaScript writes via a shared `Uint32Ar
 | `15` | `OP_ADD_PROCEDURAL` | `[15, id(u32_bits), kind(u32_bits: 0=lorenz, 1=thomas, 2=hilbert, 3=cylindrical-anamorph, 4=conical-anamorph, 5=spherical-anamorph, 6=polytope-24cell, 7=hopf-fibration, 8=clifford-torus, 9=hat-monotile), x, y, z, scale, detail, thickness, r, g, b, a, focalZ, scatterDz, groupId(u32_bits)]` (16 floats / 64B) |
 | `16` | `OP_SET_THEME` | `[16, inverted, bgR, bgG, bgB, bgA]` (`inverted`: `0.0` = `'paper'` / `1.0` = `'phosphor'`; 6 floats / 24B) |
 | `17` | `OP_SET_ORBIT` | `[17, yaw, pitch, focusZ, isolationStrength]` (5 floats / 20B; pass `NaN` or omit/negative `isolationStrength` to leave unchanged; `isolationStrength = 0.0` disables Z-layer focus isolation) |
+| `18` | `OP_SET_PORTAL_ROOM` | `[18, roomId, roomFade]` (`roomId`: `0..6` where `0` exits room and `1..6` enters Stencil Z-Room; `roomFade`: `0..1`; 3 floats / 12B) |
+| `19` | `OP_CLEAR_GROUP` | `[19, groupId(u32_bits)]` (2 floats / 8B — removes all ephemeral nodes, strokes, and glyphs matching `chamberId/groupId == groupId` for clean 3D dossier / specimen / console teardown) |
 
 ### 4.3 Worker -> Main Typed Messages
 
@@ -353,6 +359,8 @@ To keep `packages/core/src/lib.rs` + `packages/core/src/types.rs` cleanly decoup
   pub const NODE_FLAG_HOVERED: u32 = 1 << 2;
   pub const NODE_FLAG_SELECTED: u32 = 1 << 3;
   pub const NODE_FLAG_PORTAL: u32 = 1 << 8;
+  pub const NODE_PORTAL_ID_SHIFT: u32 = 9;
+  pub const NODE_PORTAL_ID_MASK: u32 = 0xE00;
 
   pub const NODE_KIND_SHIFT: u32 = 4;
   pub const NODE_KIND_MASK: u32 = 0xF0;

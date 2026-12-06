@@ -147,6 +147,7 @@ export function mountA11yMirror(container: HTMLElement, callbacks: A11yCallbacks
         <ul>${terminalHtml}</ul>
         <button type="button" data-a11y-scope>Launch XY Vector Oscilloscope [O]</button>
       </section>
+      <div class="sr-only" data-a11y-live aria-live="polite"></div>
     </div>
   `;
 

@@ -473,96 +473,158 @@ button:focus-visible {
   border-top: 1px solid var(--hairline);
 }
 
+/* High-contrast Phosphor bottom-dock, scrubber & waypoint ink */
+:root[data-theme='phosphor'] .hud-identity-bar,
+:root[data-theme='phosphor'] .hud-inspector-toggle,
+:root[data-theme='phosphor'] .hud-z-scrubber,
+:root[data-theme='phosphor'] .hud-waypoints {
+  background: rgba(7, 9, 13, 0.88);
+  border-color: rgba(226, 232, 240, 0.18);
+  color: #F1F5F9;
+}
+
+:root[data-theme='phosphor'] .waypoint-btn {
+  color: #CBD5E1;
+}
+
+:root[data-theme='phosphor'] .waypoint-btn:hover {
+  color: #F1F5F9;
+  border-color: rgba(226, 232, 240, 0.28);
+}
+
+:root[data-theme='phosphor'] .waypoint-btn.is-active {
+  color: #F1F5F9;
+  border-color: rgba(226, 232, 240, 0.28);
+  border-bottom-color: #FF5C2B;
+  background: rgba(255, 92, 43, 0.16);
+}
+
+:root[data-theme='phosphor'] .scrubber-span--blueprint {
+  background: rgba(59, 130, 246, 0.28);
+  border-color: #3B82F6;
+}
+
+:root[data-theme='phosphor'] .scrubber-span--archive {
+  background: rgba(226, 232, 240, 0.14);
+}
+
+:root[data-theme='phosphor'] .scrubber-frustum {
+  background: rgba(255, 92, 43, 0.18);
+  border-color: rgba(255, 92, 43, 0.58);
+}
+
+:root[data-theme='phosphor'] .scrubber-needle {
+  background: #FF5C2B;
+}
+
 /* ===========================
-   Projected Node Detail Overlay
+   Volumetric 3D Action Bar (Zero Dimmed Modal / Zero Flat Sidebar)
    =========================== */
 .overlay-layer {
   position: fixed;
   inset: 0;
   pointer-events: none;
   z-index: 30;
-  transition: background-color 120ms linear;
+  display: flex;
+  align-items: flex-end;
+  justify-content: flex-end;
+  padding: 16px 44px 72px 18px;
 }
 
-.overlay-layer.is-open,
-.overlay-layer:has(.detail-card) {
+.volumetric-bar {
   pointer-events: auto;
-  background: rgba(7, 9, 13, 0.45);
-  backdrop-filter: blur(4px);
-  -webkit-backdrop-filter: blur(4px);
-}
-
-.overlay-layer.is-docked,
-.overlay-layer.is-docked:has(.detail-card) {
-  pointer-events: none;
-  background: transparent;
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
-}
-
-.detail-card {
-  position: absolute;
-  pointer-events: auto;
-  width: min(540px, calc(100vw - 32px));
-  max-height: calc(100vh - 120px);
-  overflow-y: auto;
-  background: var(--bg-elevated);
-  border: 1px solid var(--hairline-strong);
-  border-top: 3px solid var(--accent-orange);
-  border-radius: 0;
-  padding: 18px 20px;
-  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.28);
-  transform: translate(-50%, -50%);
-}
-
-.detail-card.is-docked {
-  left: 50%;
-  top: 50%;
-}
-
-.detail-card.is-side-inspector {
-  position: fixed;
-  right: 44px;
-  top: 50%;
-  left: auto;
-  width: min(350px, calc(100vw - 24px));
-  max-height: calc(100vh - 140px);
-  padding: 14px 16px;
-  transform: translateY(-50%);
-  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.16);
-}
-
-.detail-orbit-bar {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 6px 9px;
-  margin-bottom: 10px;
-  background: var(--bg-panel-solid);
-  border: 1px solid var(--hairline);
-  font-family: var(--font-mono);
-  font-size: 10px;
-  color: var(--text-secondary);
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  max-width: min(640px, calc(100vw - 32px));
+  padding: 8px 12px;
+  background: var(--hud-surface);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 1px solid var(--hairline-strong);
+  border-left: 3px solid var(--accent-orange);
+  border-radius: 0;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.16);
 }
 
-.detail-orbit-reset-btn {
-  appearance: none;
-  border: 1px solid var(--accent-cobalt);
-  background: transparent;
-  color: var(--accent-cobalt);
+.volumetric-bar-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 140px;
+}
+
+.volumetric-bar-kicker {
   font-family: var(--font-mono);
   font-size: 10px;
   font-weight: 600;
-  padding: 3px 8px;
-  border-radius: 0;
-  cursor: pointer;
-  white-space: nowrap;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--accent-orange-text);
 }
 
-.detail-orbit-reset-btn:hover {
+.volumetric-bar-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.volumetric-bar-hint {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--text-muted);
+}
+
+.volumetric-bar-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.volumetric-pill {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 30px;
+  padding: 0 9px;
+  border: 1px solid var(--hairline-strong);
+  background: transparent;
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  text-decoration: none;
+  border-radius: 0;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.volumetric-pill:hover {
+  border-color: var(--accent-cobalt);
+  color: var(--accent-cobalt);
+}
+
+.volumetric-pill--accent {
+  border-color: var(--accent-orange);
+  background: var(--btn-active-bg);
+}
+
+.volumetric-pill--accent:hover {
   border-color: var(--accent-orange);
   color: var(--accent-orange-text);
+}
+
+.volumetric-pill--close {
+  border-color: var(--hairline);
+  color: var(--text-secondary);
+}
+
+.volumetric-pill--close:hover {
+  border-color: var(--accent-orange);
+  color: var(--text-primary);
 }
 
 .detail-header {
@@ -920,6 +982,26 @@ button:focus-visible {
   display: none;
 }
 
+.scope-layer.is-docked {
+  pointer-events: none;
+  background: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+.scope-layer.is-docked .scope-frame {
+  pointer-events: auto;
+  width: min(460px, 84vw);
+  height: min(360px, 52vh);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.38);
+}
+
+.scope-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
 .scope-frame {
   width: min(760px, 100%);
   height: min(680px, 100%);
@@ -1043,8 +1125,7 @@ button:focus-visible {
   .hud-inspector-toggle,
   .hud-toggle-btn,
   .waypoint-btn,
-  .detail-close-btn,
-  .detail-orbit-reset-btn,
+  .volumetric-pill,
   .scope-btn {
     min-height: 40px;
   }
@@ -1052,6 +1133,11 @@ button:focus-visible {
   .hud-waypoints {
     height: auto;
     min-height: 46px;
+  }
+
+  .overlay-layer {
+    padding: 12px 12px 74px;
+    justify-content: center;
   }
 }
 

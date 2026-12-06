@@ -33,9 +33,9 @@ use crate::renderer::Renderer;
 use crate::scene::{NodeRecord, RaycastHit, Scene};
 use crate::types::{
     FxUniform, METRIC_EUCLIDEAN, METRIC_NIL, OP_ADD_LINE, OP_ADD_NODE, OP_ADD_PROCEDURAL,
-    OP_DESTROY, OP_FLY_TO, OP_KEY_STEP, OP_POINTER_DOWN, OP_POINTER_MOVE, OP_POINTER_UP,
-    OP_RESIZE, OP_SET_FX, OP_SET_ORBIT, OP_SET_REDUCED_MOTION, OP_SET_SCATTER, OP_SET_THEME,
-    OP_TRIGGER_PULSE, OP_WHEEL,
+    OP_CLEAR_GROUP, OP_DESTROY, OP_FLY_TO, OP_KEY_STEP, OP_POINTER_DOWN, OP_POINTER_MOVE,
+    OP_POINTER_UP, OP_RESIZE, OP_SET_FX, OP_SET_ORBIT, OP_SET_PORTAL_ROOM,
+    OP_SET_REDUCED_MOTION, OP_SET_SCATTER, OP_SET_THEME, OP_TRIGGER_PULSE, OP_WHEEL,
 };
 
 #[cfg(target_arch = "wasm32")]
@@ -115,6 +115,8 @@ pub struct FxState {
     pub orbit_pitch: f32,
     pub focus_z: f64,
     pub focus_isolation: f32,
+    pub active_portal_room: f32,
+    pub portal_room_fade: f32,
 }
 
 impl Default for FxState {
@@ -132,6 +134,8 @@ impl Default for FxState {
             orbit_pitch: 0.0,
             focus_z: 0.0,
             focus_isolation: 0.0,
+            active_portal_room: 0.0,
+            portal_room_fade: 0.0,
         }
     }
 }
@@ -184,6 +188,7 @@ impl FxState {
                 (self.focus_z - origin_shift) as f32,
                 self.focus_isolation,
             ],
+            portal_params: [self.active_portal_room, self.portal_room_fade, 0.0, 0.0],
         }
     }
 }
@@ -592,6 +597,20 @@ impl EngineState {
                 }
                 CommandEvent::None
             }
+            OP_SET_PORTAL_ROOM if data.len() >= 3 => {
+                if data[1].is_finite() {
+                    self.fx.active_portal_room = data[1].clamp(0.0, 7.0);
+                }
+                if data[2].is_finite() {
+                    self.fx.portal_room_fade = data[2].clamp(0.0, 1.0);
+                }
+                CommandEvent::None
+            }
+            OP_CLEAR_GROUP if data.len() >= 2 => {
+                let group_id = data[1].to_bits();
+                self.scene.clear_group(group_id);
+                CommandEvent::None
+            }
             _ => CommandEvent::None,
         }
     }
@@ -988,7 +1007,7 @@ mod tests {
 
     #[test]
     fn fx_uniform_layout_and_opcodes_13_to_17_work() {
-        assert_eq!(std::mem::size_of::<FxUniform>(), 64);
+        assert_eq!(std::mem::size_of::<FxUniform>(), 80);
         assert_eq!(std::mem::size_of::<FxUniform>() % 16, 0);
 
         let mut engine = EngineState::new(0.1, 50_000.0, [0.0; 4], 1280, 720, 1.0, true);
@@ -1106,5 +1125,119 @@ mod tests {
             engine.step_frame(1.0 / 60.0);
         }
         assert!((engine.activity_energy - 0.18).abs() < 0.01);
+    }
+
+    #[test]
+    fn portal_room_and_clear_group_opcodes_update_uniform_and_scene() {
+        assert_eq!(std::mem::size_of::<FxUniform>(), 80);
+
+        let mut engine = EngineState::new(0.1, 50_000.0, [0.0, 0.0, 0.0, 1.0], 1280, 720, 1.0, false);
+        assert_eq!(engine.current_fx_uniform().portal_params, [0.0, 0.0, 0.0, 0.0]);
+
+        // OP_SET_PORTAL_ROOM = [18, roomId, roomFade]
+        engine.process_packet(&[OP_SET_PORTAL_ROOM as f32, 3.0, 0.85]);
+        assert!((engine.fx.active_portal_room - 3.0).abs() < 1e-6);
+        assert!((engine.fx.portal_room_fade - 0.85).abs() < 1e-6);
+        let fx_u = engine.current_fx_uniform();
+        assert_eq!(fx_u.portal_params, [3.0, 0.85, 0.0, 0.0]);
+
+        // Populate group 900 (ephemeral) and group 2 (persistent)
+        engine.process_packet(&[
+            OP_ADD_NODE as f32,
+            f32::from_bits(9001),
+            0.0,
+            0.0,
+            -2000.0,
+            200.0,
+            120.0,
+            0.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            8.0,
+            1.0,
+            f32::from_bits(900),
+            f32::from_bits(3),
+        ]);
+        engine.process_packet(&[
+            OP_ADD_NODE as f32,
+            f32::from_bits(2001),
+            100.0,
+            0.0,
+            -2000.0,
+            200.0,
+            120.0,
+            0.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            8.0,
+            1.0,
+            f32::from_bits(2),
+            f32::from_bits(3),
+        ]);
+        engine.add_text(
+            9002,
+            0.0,
+            0.0,
+            -2000.0,
+            0,
+            20.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            -2000.0,
+            0.05,
+            900,
+            "VOL",
+        );
+        engine.add_text(
+            9003,
+            0.0,
+            40.0,
+            -2000.0,
+            1,
+            16.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            -2000.0,
+            0.05,
+            900,
+            "HEX",
+        );
+        engine.add_text(
+            2002,
+            0.0,
+            -40.0,
+            -2000.0,
+            1,
+            16.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            -2000.0,
+            0.05,
+            2,
+            "KEEP",
+        );
+
+        assert_eq!(engine.scene.nodes.len(), 2);
+        assert!(!engine.scene.strokes.is_empty());
+        assert_eq!(engine.scene.glyphs.len(), 7);
+
+        // OP_CLEAR_GROUP = [19, groupId(u32_bits)]
+        engine.process_packet(&[OP_CLEAR_GROUP as f32, f32::from_bits(900)]);
+
+        assert_eq!(engine.scene.nodes.len(), 1);
+        assert_eq!(engine.scene.nodes[0].id, 2001);
+        assert!(engine.scene.strokes.is_empty());
+        assert_eq!(engine.scene.glyphs.len(), 4);
+        assert!(engine.scene.glyphs.iter().all(|g| g.chamber_id == 2));
     }
 }

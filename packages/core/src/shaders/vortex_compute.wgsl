@@ -11,6 +11,7 @@ struct FxUniform {
     fx_flags: vec4<f32>,
     instrument_params: vec4<f32>,
     inspect_params: vec4<f32>,
+    portal_params: vec4<f32>,
 };
 
 struct VortexParticle {

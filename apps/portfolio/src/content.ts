@@ -37,6 +37,7 @@ export interface ExperienceItemSpec {
 
 export interface ProjectNodeSpec {
   id: string;
+  portalId: 1 | 2 | 3 | 4 | 5 | 6;
   shortLabel: string;
   title: string;
   subtitle: string;
@@ -315,25 +316,26 @@ export const PROJECT_TIERS: readonly ProjectTierSpec[] = [
     id: 'tier-ml-ai',
     name: 'TIER 01 // ML & AI SYSTEMS',
     subtitle: 'Foundational Multimodal Control & Transformer Actor-Critic RL',
-    y: 24,
+    y: 22,
     z: -4000,
-    width: 360,
-    height: 176,
-    fillColor: [0.0, 0.267, 0.8, 0.09],
+    width: 372,
+    height: 146,
+    fillColor: [0.0, 0.267, 0.8, 0.08],
     projects: [
       {
         id: 'talk-to-drone',
+        portalId: 1,
         shortLabel: 'TALK TO DRONE',
         title: 'Talk to Drone',
         subtitle: 'Multimodal Speech & Vision Autonomous Drone',
         period: 'Nov 2024 – Present',
         category: 'ML & AI',
         kicker: 'CHAMBER 03 // TIER 01 // ML & AI',
-        x: -108,
-        y: 34,
-        z: -4000,
-        width: 136,
-        height: 54,
+        x: -116,
+        y: 20,
+        z: -3994,
+        width: 132,
+        height: 52,
         color: [0.839, 0.184, 0.0, 0.96],
         summary:
           'Translating unstructured spoken commands and live camera feeds into real-time drone flight maneuvers like flips and object tracking.',
@@ -355,17 +357,18 @@ dispatchFlightManeuver(intent.primitive, targetBox);`,
       },
       {
         id: 'autonomous-track',
+        portalId: 2,
         shortLabel: 'AUTONOMOUS TRACK AGENT',
         title: 'Autonomous Track Agent',
         subtitle: 'Transformer & Actor-Critic RL Racer',
         period: 'Aug 2024 – Dec 2024',
         category: 'ML & AI',
         kicker: 'CHAMBER 03 // TIER 01 // ML & AI',
-        x: 108,
-        y: 34,
-        z: -4000,
-        width: 136,
-        height: 54,
+        x: 116,
+        y: 20,
+        z: -3994,
+        width: 132,
+        height: 52,
         color: [0.0, 0.267, 0.8, 0.96],
         summary:
           'Trained a simulated autonomous vehicle to learn optimal racing trajectories using Transformer sequence modeling and reinforcement learning.',
@@ -391,25 +394,26 @@ advantage = returns - value_est.detach()`,
     id: 'tier-systems-cloud',
     name: 'TIER 02 // SYSTEMS & CLOUD',
     subtitle: 'Preemptive UNIX Kernel in C & Distributed Social Architecture',
-    y: -6,
+    y: -16,
     z: -4350,
-    width: 495,
-    height: 256,
-    fillColor: [0.067, 0.067, 0.067, 0.09],
+    width: 520,
+    height: 224,
+    fillColor: [0.067, 0.067, 0.067, 0.08],
     projects: [
       {
         id: 'pennos',
+        portalId: 3,
         shortLabel: 'PENNOS',
         title: 'PennOS',
         subtitle: 'UNIX-Like Operating System & Shell in C',
         period: 'Oct 2023 – Dec 2023',
         category: 'Systems',
         kicker: 'CHAMBER 03 // TIER 02 // SYSTEMS',
-        x: -165,
-        y: -10,
-        z: -4350,
+        x: -168,
+        y: -24,
+        z: -4344,
         width: 168,
-        height: 72,
+        height: 70,
         color: [0.067, 0.067, 0.067, 0.96],
         summary:
           'A ground-up UNIX-style operating system kernel featuring process scheduling, a custom FAT filesystem, and an interactive shell.',
@@ -433,17 +437,18 @@ void k_schedule_tick(pcb_t *current) {
       },
       {
         id: 'pennstagram',
+        portalId: 4,
         shortLabel: 'PENNSTAGRAM',
         title: 'Pennstagram',
         subtitle: 'Cloud-Native Social Platform & Recommender',
         period: 'Mar 2024 – May 2024',
         category: 'Full-Stack & Data',
         kicker: 'CHAMBER 03 // TIER 02 // FULL-STACK & CLOUD',
-        x: 165,
-        y: -10,
-        z: -4350,
+        x: 168,
+        y: -24,
+        z: -4344,
         width: 168,
-        height: 72,
+        height: 70,
         color: [0.275, 0.271, 0.259, 0.96],
         summary:
           'Full-stack distributed social media platform with real-time chat, media feeds, social graphs, and personalized content recommendations.',
@@ -468,24 +473,25 @@ await dynamo.query({ TableName: 'SocialFeed', KeyConditionExpression: 'pk = :u' 
     id: 'tier-data-platforms',
     name: 'TIER 03 // DATA & PLATFORMS',
     subtitle: 'Live Sportsbook RNN Arbitrage & 1M+ Record Spatial Study',
-    y: -36,
+    y: -52,
     z: -4700,
-    width: 640,
-    height: 356,
-    fillColor: [0.839, 0.184, 0.0, 0.08],
+    width: 680,
+    height: 316,
+    fillColor: [0.839, 0.184, 0.0, 0.07],
     projects: [
       {
         id: 'risky-business',
+        portalId: 5,
         shortLabel: 'RISKY BUSINESS',
         title: 'Risky Business',
         subtitle: 'Live Odds Arbitrage & RNN Outcome Predictor',
         period: 'Aug 2024 – Present',
         category: 'Full-Stack & Data',
         kicker: 'CHAMBER 03 // TIER 03 // DATA & ML',
-        x: -210,
-        y: -110,
-        z: -4700,
-        width: 224,
+        x: -215,
+        y: -136,
+        z: -4694,
+        width: 240,
         height: 92,
         color: [0.839, 0.184, 0.0, 0.96],
         summary:
@@ -508,16 +514,17 @@ if implied_sum < 1.0:
       },
       {
         id: 'la-crime',
+        portalId: 6,
         shortLabel: 'LA CRIME ANALYSIS',
         title: 'LA Crime Pattern Analysis',
         subtitle: '1M+ Record Demographic & Spatial Study',
         period: 'Mar 2024 – May 2024',
         category: 'Full-Stack & Data',
         kicker: 'CHAMBER 03 // TIER 03 // BIG DATA STUDY',
-        x: 210,
-        y: -110,
-        z: -4700,
-        width: 224,
+        x: 215,
+        y: -136,
+        z: -4694,
+        width: 240,
         height: 92,
         color: [0.0, 0.267, 0.8, 0.96],
         summary:
@@ -778,17 +785,17 @@ export function getArchiveEntry(index: number): ArchiveEntry {
   const t = safeIndex / (ARCHIVE_COUNT - 1);
   const z = -6000 - t * 1800;
   const theta = safeIndex * GOLDEN_ANGLE;
-  const radius = 152 + 48 * Math.sin(t * Math.PI * 8 + (safeIndex % 11) * 0.27);
+  const radius = 262.5 + 77.5 * Math.sin(t * Math.PI * 8 + (safeIndex % 11) * 0.27);
   const x = Math.cos(theta) * radius;
   const y = Math.sin(theta) * radius * 0.72;
 
   let color: RGBA;
   if (safeIndex % 48 === 0) {
-    color = [1.0, 0.231, 0.0, 0.96];
+    color = [1.0, 0.231, 0.0, 0.78];
   } else if (safeIndex % 120 === 24) {
-    color = [0.0, 0.267, 0.8, 0.92];
+    color = [0.0, 0.267, 0.8, 0.76];
   } else {
-    color = [0.067 + 0.21 * t, 0.067 + 0.205 * t, 0.067 + 0.195 * t, 0.92];
+    color = [0.067 + 0.21 * t, 0.067 + 0.205 * t, 0.067 + 0.195 * t, 0.72 + 0.05 * t];
   }
 
   const slot = safeIndex % 12;

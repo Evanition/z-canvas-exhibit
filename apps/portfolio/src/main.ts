@@ -109,6 +109,27 @@ function buildPolygonRing(
 }
 
 const ARCHIVE_FLOATS_PER_NODE = 10;
+const EPHEMERAL_GROUP = 99;
+
+function wrapLines(text: string, maxChars: number, maxLines: number): string[] {
+  const words = text.trim().split(/\s+/);
+  const lines: string[] = [];
+  let current = '';
+  for (const w of words) {
+    const candidate = current ? `${current} ${w}` : w;
+    if (candidate.length <= maxChars) {
+      current = candidate;
+    } else {
+      if (current) lines.push(current);
+      current = w.slice(0, maxChars);
+      if (lines.length >= maxLines) break;
+    }
+  }
+  if (current && lines.length < maxLines) {
+    lines.push(current);
+  }
+  return lines;
+}
 
 async function loadArchiveTransforms(): Promise<Float32Array | null> {
   if (typeof fetch !== 'function' || typeof DecompressionStream !== 'function') {
@@ -487,18 +508,18 @@ async function bootstrap(): Promise<void> {
   }
 
   // =========================================================================
-  // CHAMBER 3 (Z = -4200): Projects Blueprint (6 Real Stencil Portals)
+  // CHAMBER 3 (Z = -4200): Projects Blueprint (6 Unique Stencil Portals 1..6)
   // =========================================================================
   {
     const header = 'PROJECTS // 3-TIER ARCHITECTURE PORTALS';
-    const headerW = estimateAnamorphicWidth(header, 12, 0.05);
+    const headerW = estimateAnamorphicWidth(header, 11.5, 0.05);
     canvas.addText({
       text: header,
       x: -headerW * 0.5,
-      y: 142,
+      y: 162,
       z: -4200,
       mode: 'anamorphic-stroke',
-      fontSize: 12,
+      fontSize: 11.5,
       color: [0.067, 0.067, 0.067, 0.96],
       focalZ: -4200,
       letterSpacing: 0.05,
@@ -509,7 +530,7 @@ async function bootstrap(): Promise<void> {
       const tier = PROJECT_TIERS[tierIdx]!;
       const distRatio = (-3600 - tier.z) / 600;
 
-      // Translucent architectural Z-plane with staggered vertical staging (y = +24, -6, -36)
+      // Translucent architectural Z-plane with staggered vertical staging (y = +22, -16, -52)
       canvas.addNode({
         x: 0,
         y: tier.y,
@@ -518,26 +539,39 @@ async function bootstrap(): Promise<void> {
         height: tier.height,
         color: tier.fillColor,
         cornerRadius: 0,
-        borderWidth: 1.5,
+        borderWidth: 1.4,
         chamberId: 3,
         interactive: false,
         visible: true,
       });
 
+      const tierNameSize = 8.2 * distRatio;
+      const tierNameW = estimateBitpackWidth(tier.name, tierNameSize, 0.05);
+      const tierNameX =
+        tierIdx === 0
+          ? -tier.width * 0.5 + 12 * distRatio
+          : -tierNameW * 0.5;
+      const tierNameY =
+        tierIdx === 0
+          ? tier.y + tier.height * 0.5 - 15 * distRatio
+          : tierIdx === 1
+            ? tier.y + tier.height * 0.5 - 14 * distRatio
+            : tier.y + 4 * distRatio;
+
       canvas.addText({
         text: tier.name,
-        x: -tier.width * 0.5 + 14 * distRatio,
-        y: tier.y + tier.height * 0.5 - 16 * distRatio,
+        x: tierNameX,
+        y: tierNameY,
         z: tier.z + 0.5,
         mode: 'bitpack-u32',
-        fontSize: 8.6 * distRatio,
+        fontSize: tierNameSize,
         color: [0.067, 0.067, 0.067, 0.95],
         focalZ: tier.z,
         letterSpacing: 0.05,
         chamberId: 3,
       });
 
-      // Interactive Hardware Stencil-Buffer Portal project frames on this tier plane
+      // Interactive Hardware Stencil-Buffer Portal frames (+6 Z forward, unique portalId 1..6)
       for (const proj of tier.projects) {
         const nodeId = canvas.addNode({
           x: proj.x,
@@ -552,12 +586,13 @@ async function bootstrap(): Promise<void> {
           interactive: true,
           visible: true,
           portal: true,
+          portalId: proj.portalId,
         });
         projectByNodeId.set(nodeId, proj);
         nodeIdByProjectId.set(proj.id, nodeId);
 
-        const titleSize = 6.0 * distRatio;
-        const catSize = 4.6 * distRatio;
+        const titleSize = 5.4 * distRatio;
+        const catSize = 4.3 * distRatio;
         const titleW = estimateBitpackWidth(proj.shortLabel, titleSize, 0.04);
         const catW = estimateBitpackWidth(proj.category.toUpperCase(), catSize, 0.04);
 
@@ -635,7 +670,7 @@ async function bootstrap(): Promise<void> {
       }
     }
 
-    // Structural 4D 24-cell, Hopf Fibration, Clifford Torus & Hilbert wireframes across Projects Z-planes
+    // Structural 4D 24-cell, Hopf Fibration, Clifford Torus & subdued central Hilbert wireframes
     canvas.addProcedural({
       kind: 'polytope-24cell',
       x: 0,
@@ -644,7 +679,7 @@ async function bootstrap(): Promise<void> {
       scale: 210,
       detail: 6,
       thickness: 0.95,
-      color: [0.0, 0.267, 0.8, 0.28],
+      color: [0.0, 0.267, 0.8, 0.26],
       focalZ: -4200,
       groupId: 3,
     });
@@ -653,10 +688,10 @@ async function bootstrap(): Promise<void> {
       x: 0,
       y: 0,
       z: -4450,
-      scale: 230,
+      scale: 225,
       detail: 6,
-      thickness: 0.95,
-      color: [0.275, 0.271, 0.259, 0.26],
+      thickness: 0.9,
+      color: [0.275, 0.271, 0.259, 0.24],
       focalZ: -4450,
       groupId: 3,
     });
@@ -665,10 +700,10 @@ async function bootstrap(): Promise<void> {
       x: 0,
       y: 0,
       z: -4650,
-      scale: 245,
+      scale: 235,
       detail: 6,
-      thickness: 0.9,
-      color: [0.839, 0.184, 0.0, 0.24],
+      thickness: 0.88,
+      color: [0.839, 0.184, 0.0, 0.22],
       focalZ: -4650,
       groupId: 3,
     });
@@ -677,21 +712,21 @@ async function bootstrap(): Promise<void> {
       x: 0,
       y: 0,
       z: -4700,
-      scale: 300,
+      scale: 165,
       detail: 4,
-      thickness: 1.0,
-      color: [0.067, 0.067, 0.067, 0.28],
+      thickness: 0.85,
+      color: [0.067, 0.067, 0.067, 0.14],
       focalZ: -4700,
       groupId: 3,
     });
 
-    // Velocity-elastic Loop-Blinn implicit curve framing panels on Systems Tier (Z = -4350)
+    // Velocity-elastic Loop-Blinn implicit curve framing panels pushed clear of Tier 1 portal corners
     canvas.addNode({
-      x: -285,
-      y: 90,
+      x: -340,
+      y: 122,
       z: -4350,
-      width: 96,
-      height: 58,
+      width: 92,
+      height: 54,
       cornerRadius: 0,
       borderWidth: 1.0,
       shaderKind: 'loop-blinn-bezier',
@@ -700,11 +735,11 @@ async function bootstrap(): Promise<void> {
       chamberId: 3,
     });
     canvas.addNode({
-      x: 285,
-      y: 90,
+      x: 340,
+      y: 122,
       z: -4350,
-      width: 96,
-      height: 58,
+      width: 92,
+      height: 54,
       cornerRadius: 0,
       borderWidth: 1.0,
       shaderKind: 'loop-blinn-bezier',
@@ -718,20 +753,50 @@ async function bootstrap(): Promise<void> {
   // CHAMBER 4 (Z = -6800): Archive — Experiments, Field Notes & UPenn Skills
   // =========================================================================
   {
+    // Forward of front helix rim (Z = -5920) so it is never occluded on approach
     const header = 'ARCHIVE // EXPERIMENTS & FIELD NOTES';
     const headerW = estimateBitpackWidth(header, 10.5, 0.05);
     canvas.addText({
       text: header,
       x: -headerW * 0.5,
-      y: 122,
-      z: -6080,
+      y: 118,
+      z: -5920,
       mode: 'bitpack-u32',
       fontSize: 10.5,
       color: [0.067, 0.067, 0.067, 0.94],
-      focalZ: -6080,
+      focalZ: -5920,
       letterSpacing: 0.05,
       chamberId: 4,
     });
+
+    // Sparse inter-chamber transitional depth markers approaching Experience (-1850) & Archive (-6000)
+    const transitionDepths = [-1100, -1350, -1600, -5200, -5500, -5780];
+    for (const tz of transitionDepths) {
+      canvas.addLine({
+        x0: -255,
+        y0: -145,
+        z0: tz,
+        x1: -225,
+        y1: -145,
+        z1: tz,
+        thickness: 0.9,
+        color: [0.275, 0.271, 0.259, 0.22],
+        focalZ: tz,
+        groupId: 9,
+      });
+      canvas.addLine({
+        x0: 225,
+        y0: 145,
+        z0: tz,
+        x1: 255,
+        y1: 145,
+        z1: tz,
+        thickness: 0.9,
+        color: [0.0, 0.267, 0.8, 0.22],
+        focalZ: tz,
+        groupId: 9,
+      });
+    }
 
     const archiveFloats = await archiveTransformsPromise;
     for (let i = 0; i < ARCHIVE_COUNT; i++) {
@@ -956,7 +1021,8 @@ async function bootstrap(): Promise<void> {
   let lastStepTimestamp = 0;
   let activeOverlayNodeId: number | null = null;
   let activePortalReturnZ: number | null = null;
-  let overlayAnchorTimers: number[] = [];
+  let activePortalProject: ProjectNodeSpec | null = null;
+  let portalRoomEntered = false;
   let lastFocusedElement: HTMLElement | null = null;
   let isInspecting3D = false;
   let orbitYaw = 0;
@@ -971,6 +1037,117 @@ async function bootstrap(): Promise<void> {
   let scopeMode: ScopeMode = 'lissajous';
   let scopeOpen = false;
   let scopeToggling = false;
+
+  const clearEphemeral3D = (): void => {
+    canvas.clearGroup(EPHEMERAL_GROUP);
+  };
+
+  const announceLive = (text: string): void => {
+    const liveEl = a11yRoot.querySelector<HTMLElement>('[data-a11y-live]');
+    if (liveEl) {
+      liveEl.textContent = text;
+    }
+  };
+
+  const spawnFloating3DPlate = (opts: {
+    x: number;
+    y: number;
+    z: number;
+    width: number;
+    height: number;
+    accentColor: [number, number, number, number];
+    kicker: string;
+    title: string;
+    lines: string[];
+    darkRoom?: boolean;
+  }): void => {
+    const { x, y, z, width, height, accentColor, kicker, title, lines, darkRoom = false } = opts;
+    const bgColor: [number, number, number, number] = darkRoom
+      ? [0.05, 0.07, 0.1, 0.92]
+      : [0.95, 0.94, 0.91, 0.94];
+    const inkMain: [number, number, number, number] = darkRoom
+      ? [0.94, 0.96, 0.99, 0.98]
+      : [0.067, 0.067, 0.067, 1.0];
+    const inkSub: [number, number, number, number] = darkRoom
+      ? [0.78, 0.84, 0.92, 0.94]
+      : [0.275, 0.271, 0.259, 0.94];
+
+    canvas.addNode({
+      x,
+      y,
+      z,
+      width,
+      height,
+      color: bgColor,
+      cornerRadius: 0,
+      borderWidth: 1.4,
+      chamberId: EPHEMERAL_GROUP,
+      interactive: false,
+      visible: true,
+    });
+    canvas.addLine({
+      x0: x - width * 0.5,
+      y0: y + height * 0.5 - 1.5,
+      z0: z + 0.4,
+      x1: x + width * 0.5,
+      y1: y + height * 0.5 - 1.5,
+      z1: z + 0.4,
+      thickness: 2.4,
+      color: accentColor,
+      focalZ: z,
+      groupId: EPHEMERAL_GROUP,
+    });
+
+    const fitSize = (txt: string, base: number): number => {
+      const est = estimateBitpackWidth(txt, base, 0.04);
+      const maxW = width * 0.84;
+      return est > maxW ? (base * maxW) / est : base;
+    };
+
+    const kSize = fitSize(kicker, 5.2);
+    canvas.addText({
+      text: kicker,
+      x: x - width * 0.43,
+      y: y + height * 0.29,
+      z: z + 0.6,
+      mode: 'bitpack-u32',
+      fontSize: kSize,
+      color: accentColor,
+      focalZ: z,
+      letterSpacing: 0.04,
+      chamberId: EPHEMERAL_GROUP,
+    });
+
+    const tSize = fitSize(title, 6.8);
+    canvas.addText({
+      text: title,
+      x: x - width * 0.43,
+      y: y + height * 0.08,
+      z: z + 0.6,
+      mode: 'bitpack-u32',
+      fontSize: tSize,
+      color: inkMain,
+      focalZ: z,
+      letterSpacing: 0.04,
+      chamberId: EPHEMERAL_GROUP,
+    });
+
+    lines.slice(0, 3).forEach((line, idx) => {
+      const lSize = fitSize(line, 5.2);
+      canvas.addText({
+        text: line,
+        x: x - width * 0.43,
+        y: y - height * (0.12 + idx * 0.16),
+        z: z + 0.6,
+        mode: 'bitpack-u32',
+        fontSize: lSize,
+        color: inkSub,
+        focalZ: z,
+        letterSpacing: 0.04,
+        chamberId: EPHEMERAL_GROUP,
+      });
+    });
+  };
 
   const closeScopeMode = async (): Promise<void> => {
     if (!scopeOpen) return;
@@ -1011,33 +1188,30 @@ async function bootstrap(): Promise<void> {
       scopeOpen = true;
       hudRef?.setScopeEnabled(true);
       await audio.setScopeActive(true, scopeMode);
-      await scopeOverlay.open(scopeMode);
+      const dockedInTerminal = latestCameraZ < -7900;
+      await scopeOverlay.open(scopeMode, { docked: dockedInTerminal });
     } finally {
       scopeToggling = false;
     }
   };
 
-  const clearOverlayTimers = (): void => {
-    for (const t of overlayAnchorTimers) {
-      window.clearTimeout(t);
-    }
-    overlayAnchorTimers = [];
-  };
-
   const closeOverlay = (restoreFocus = true, flyBackPortal = true): void => {
-    clearOverlayTimers();
     const portalReturnZ = activePortalReturnZ;
     activeOverlayNodeId = null;
     activePortalReturnZ = null;
+    activePortalProject = null;
+    portalRoomEntered = false;
     isInspecting3D = false;
     orbitYaw = 0;
     orbitPitch = 0;
     orbitPointerId = null;
+    canvas.setPortalRoom(0, 0);
+    clearEphemeral3D();
     canvas.setOrbit(0, 0);
     canvas.setFocusIsolation(null, 0);
     canvas.setScatterStrength(hudRef?.getScatterEnabled() ? 1.0 : 0.0);
-    overlayRoot.classList.remove('is-open', 'is-docked');
     overlayRoot.innerHTML = '';
+    announceLive('');
     if (flyBackPortal && portalReturnZ !== null) {
       canvas.flyTo({ x: 0, y: 0, z: portalReturnZ }, { duration: reducedMotion ? 0 : 620 });
     }
@@ -1054,67 +1228,31 @@ async function bootstrap(): Promise<void> {
     }
   };
 
-  const positionOverlayCard = async (card: HTMLElement, nodeId: number | null): Promise<void> => {
-    if (nodeId === null) {
-      card.classList.add('is-docked');
-      return;
-    }
-    try {
-      const pt = await canvas.projectToScreen(nodeId);
-      if (!card.isConnected) return;
-      if (!pt.visible) {
-        card.classList.add('is-docked');
-        card.style.left = '';
-        card.style.top = '';
-        return;
-      }
-      const padX = Math.min(240, Math.max(16, window.innerWidth * 0.5 - 8));
-      const padY = Math.min(180, Math.max(16, window.innerHeight * 0.5 - 8));
-      const minX = Math.min(padX, window.innerWidth * 0.5);
-      const maxX = Math.max(minX, window.innerWidth - padX);
-      const minY = Math.min(padY, window.innerHeight * 0.5);
-      const maxY = Math.max(minY, window.innerHeight - padY);
-      const clampedX = Math.max(minX, Math.min(maxX, pt.x));
-      const clampedY = Math.max(minY, Math.min(maxY, pt.y));
-      card.classList.remove('is-docked');
-      card.style.left = `${clampedX.toFixed(1)}px`;
-      card.style.top = `${clampedY.toFixed(1)}px`;
-    } catch {
-      if (card.isConnected) {
-        card.classList.add('is-docked');
-      }
-    }
-  };
-
-  const openDetailOverlay = (payload: DetailPayload): void => {
-    clearOverlayTimers();
+  const openVolumetricBar = (payload: DetailPayload & {
+    closeLabel?: string;
+    copyEmail?: string;
+  }): void => {
     const activeEl = document.activeElement;
-    if (!overlayRoot.querySelector('.detail-card')) {
+    if (!overlayRoot.querySelector('[data-volumetric-bar]')) {
       lastFocusedElement =
         activeEl instanceof HTMLElement && !overlayRoot.contains(activeEl) ? activeEl : null;
     }
     activeOverlayNodeId = payload.nodeId;
 
-    const metricsHtml = payload.metrics
-      .map(
-        (m) => `
-        <div class="detail-metric">
-          <span class="detail-metric-label">${escapeHtml(m.label)}</span>
-          <span class="detail-metric-value">${escapeHtml(m.value)}</span>
-        </div>`
-      )
-      .join('');
-
     const linkHtml =
       payload.linkHref && payload.linkLabel
-        ? `<a class="detail-link" href="${escapeHtml(payload.linkHref)}" ${
+        ? `<a class="volumetric-pill volumetric-pill--accent" href="${escapeHtml(payload.linkHref)}" ${
             payload.linkHref.startsWith('#') ? '' : 'target="_blank" rel="noopener noreferrer"'
           }>${escapeHtml(payload.linkLabel)}</a>`
         : '';
 
+    const copyEmailHtml = payload.copyEmail
+      ? `<button type="button" class="volumetric-pill" data-copy-email="${escapeHtml(payload.copyEmail)}">Copy Email</button>`
+      : '';
+
     const terminalScopeHtml =
       payload.kicker.startsWith('CHAMBER 05 // TERMINAL')
-        ? `<button type="button" class="detail-link" data-terminal-scope>Launch XY Oscilloscope [O]</button>`
+        ? `<button type="button" class="volumetric-pill" data-terminal-scope>Launch Scope [O]</button>`
         : '';
 
     const inspectable = Boolean(payload.inspectable3d);
@@ -1124,52 +1262,45 @@ async function bootstrap(): Promise<void> {
     orbitPointerId = null;
     canvas.setOrbit(0, 0);
 
+    hudRef?.setDrawerOpen(false);
     if (inspectable) {
       activePortalReturnZ = payload.returnZ ?? null;
-      hudRef?.setDrawerOpen(false);
       canvas.setScatterStrength(0.0);
       canvas.setFocusIsolation(payload.focusZ ?? latestCameraZ, 0.85);
-      overlayRoot.classList.remove('is-open');
-      overlayRoot.classList.add('is-docked');
     } else {
-      activePortalReturnZ = null;
-      hudRef?.setDrawerOpen(false);
+      activePortalReturnZ = payload.returnZ ?? null;
       canvas.setScatterStrength(hudRef?.getScatterEnabled() ? 1.0 : 0.0);
-      canvas.setFocusIsolation(null, 0);
-      overlayRoot.classList.remove('is-docked');
-      overlayRoot.classList.add('is-open');
+      if (payload.focusZ !== undefined) {
+        canvas.setFocusIsolation(payload.focusZ, 0.85);
+      } else {
+        canvas.setFocusIsolation(null, 0);
+      }
     }
 
-    const orbitBarHtml = inspectable
-      ? `<div class="detail-orbit-bar">
-          <span>Drag canvas to 3D orbit</span>
-          <button type="button" class="detail-orbit-reset-btn" data-orbit-reset>Reset Orbit</button>
-        </div>`
+    const orbitControlsHtml = inspectable
+      ? `<button type="button" class="volumetric-pill" data-orbit-reset>Reset Orbit</button>`
       : '';
 
-    const cardClass = inspectable ? 'detail-card is-side-inspector' : 'detail-card is-docked';
+    const closeLabel = payload.closeLabel ?? 'Exit [Esc]';
     overlayRoot.innerHTML = `
-      <article class="${cardClass}" role="dialog" aria-modal="false" aria-label="${escapeHtml(payload.title)}">
-        <div class="detail-header">
-          <div>
-            <div class="detail-kicker">${escapeHtml(payload.kicker)}</div>
-            <h2 class="detail-title">${escapeHtml(payload.title)}</h2>
-          </div>
-          <button type="button" class="detail-close-btn" data-overlay-close aria-label="Close detail overlay">Esc ×</button>
+      <div class="volumetric-bar" data-volumetric-bar role="region" aria-label="${escapeHtml(payload.title)}">
+        <div class="volumetric-bar-meta">
+          <span class="volumetric-bar-kicker">${escapeHtml(payload.kicker)}</span>
+          <span class="volumetric-bar-title">${escapeHtml(payload.title)}</span>
+          <span class="volumetric-bar-hint">${escapeHtml(inspectable ? 'Drag canvas to 3D orbit · Esc to exit' : payload.coordsText)}</span>
         </div>
-        ${orbitBarHtml}
-        <p class="detail-summary">${escapeHtml(payload.summary)}</p>
-        <div class="detail-metrics">${metricsHtml}</div>
-        <pre class="detail-code"><code>${escapeHtml(payload.codeSnippet)}</code></pre>
-        <div class="detail-actions">
+        <div class="volumetric-bar-actions">
+          ${orbitControlsHtml}
           ${linkHtml}
+          ${copyEmailHtml}
           ${terminalScopeHtml}
-          <span class="detail-coords">${escapeHtml(payload.coordsText)}</span>
+          <button type="button" class="volumetric-pill volumetric-pill--close" data-overlay-close aria-label="Close volumetric inspection">${escapeHtml(closeLabel)}</button>
         </div>
-      </article>
+      </div>
     `;
 
-    const card = overlayRoot.querySelector<HTMLElement>('.detail-card')!;
+    announceLive(`${payload.title}. ${payload.summary}`);
+
     const closeBtn = overlayRoot.querySelector<HTMLButtonElement>('[data-overlay-close]')!;
     closeBtn.addEventListener('click', () => closeOverlay(true));
 
@@ -1182,7 +1313,19 @@ async function bootstrap(): Promise<void> {
       });
     }
 
-    const anchorLink = overlayRoot.querySelector<HTMLAnchorElement>('.detail-link[href^="#"]');
+    const copyBtn = overlayRoot.querySelector<HTMLButtonElement>('[data-copy-email]');
+    if (copyBtn) {
+      copyBtn.addEventListener('click', () => {
+        const addr = copyBtn.dataset.copyEmail ?? '';
+        if (addr && navigator.clipboard?.writeText) {
+          void navigator.clipboard.writeText(addr).then(() => {
+            copyBtn.textContent = 'Copied';
+          });
+        }
+      });
+    }
+
+    const anchorLink = overlayRoot.querySelector<HTMLAnchorElement>('.volumetric-pill[href^="#"]');
     if (anchorLink) {
       anchorLink.addEventListener('click', (e) => {
         e.preventDefault();
@@ -1208,20 +1351,6 @@ async function bootstrap(): Promise<void> {
     }
 
     closeBtn.focus({ preventScroll: true });
-
-    if (!inspectable) {
-      void positionOverlayCard(card, payload.nodeId);
-      if (payload.nodeId !== null) {
-        for (const delay of [90, 320, 680]) {
-          const timer = window.setTimeout(() => {
-            if (activeOverlayNodeId === payload.nodeId && card.isConnected) {
-              void positionOverlayCard(card, payload.nodeId);
-            }
-          }, delay);
-          overlayAnchorTimers.push(timer);
-        }
-      }
-    }
   };
 
   const resolveWaypointByZ = (z: number) => {
@@ -1363,24 +1492,134 @@ async function bootstrap(): Promise<void> {
   );
   hudRef = hud;
 
+  const enterPortalRoom = (proj: ProjectNodeSpec): void => {
+    if (portalRoomEntered) return;
+    portalRoomEntered = true;
+    canvas.setPortalRoom(proj.portalId, 1.0);
+    clearEphemeral3D();
+    const roomZ = proj.z - 280;
+    spawnFloating3DPlate({
+      x: proj.x - 132,
+      y: proj.y + 42,
+      z: roomZ,
+      width: 190,
+      height: 108,
+      accentColor: [1.0, 0.36, 0.17, 0.96],
+      kicker: proj.category.toUpperCase(),
+      title: proj.title.toUpperCase(),
+      lines: [
+        ...proj.metrics.map((m) => `${m.label.toUpperCase()}: ${m.value.toUpperCase()}`),
+      ],
+      darkRoom: true,
+    });
+    spawnFloating3DPlate({
+      x: proj.x + 132,
+      y: proj.y - 36,
+      z: roomZ - 40,
+      width: 215,
+      height: 112,
+      accentColor: [0.23, 0.51, 0.96, 0.96],
+      kicker: `STACK // ${proj.period.toUpperCase()}`,
+      title: proj.stack.slice(0, 3).join(' · ').toUpperCase(),
+      lines: wrapLines(proj.highlights[0] ?? proj.summary, 30, 3).map((l) => l.toUpperCase()),
+      darkRoom: true,
+    });
+  };
+
   const inspectExperience = (exp: ExperienceItemSpec, nodeId?: number): void => {
     const resolvedId = nodeId ?? nodeIdByExperienceId.get(exp.id) ?? null;
+    clearEphemeral3D();
+    canvas.setPortalRoom(0, 0);
+    activePortalProject = null;
+    portalRoomEntered = false;
     canvas.flyTo(
       { x: exp.x, y: exp.y, z: exp.z + 90 },
       { duration: reducedMotion ? 0 : 650 }
     );
-    openDetailOverlay({
+
+    // Unfold 3 floating translucent 3D satellite spec plates radially around the Experience plate
+    const satellites: Array<{
+      dx: number;
+      dy: number;
+      dz: number;
+      w: number;
+      h: number;
+      kicker: string;
+      title: string;
+      lines: string[];
+    }> = [
+      {
+        dx: -158,
+        dy: 88,
+        dz: -24,
+        w: 178,
+        h: 78,
+        kicker: `CHAMBER 02 // ${exp.category.toUpperCase()}`,
+        title: exp.role.toUpperCase(),
+        lines: [exp.org.toUpperCase(), `${exp.period.toUpperCase()} · ${exp.location.toUpperCase()}`],
+      },
+      {
+        dx: 162,
+        dy: 22,
+        dz: -38,
+        w: 204,
+        h: 96,
+        kicker: 'KEY IMPACT',
+        title: exp.shortLabel,
+        lines: wrapLines(exp.highlights[0] ?? exp.summary, 28, 3).map((l) => l.toUpperCase()),
+      },
+      {
+        dx: -146,
+        dy: -84,
+        dz: 16,
+        w: 184,
+        h: 72,
+        kicker: 'ENGINEERING STACK',
+        title: exp.tags.slice(0, 3).join(' · ').toUpperCase(),
+        lines: wrapLines(exp.highlights[1] ?? exp.tags.join(' · '), 28, 2).map((l) => l.toUpperCase()),
+      },
+    ];
+
+    for (const sat of satellites) {
+      const sx = exp.x + sat.dx;
+      const sy = exp.y + sat.dy;
+      const sz = exp.z + sat.dz;
+      canvas.addLine({
+        x0: exp.x,
+        y0: exp.y,
+        z0: exp.z,
+        x1: sx,
+        y1: sy,
+        z1: sz,
+        thickness: 0.95,
+        color: exp.color,
+        focalZ: exp.z,
+        groupId: EPHEMERAL_GROUP,
+      });
+      spawnFloating3DPlate({
+        x: sx,
+        y: sy,
+        z: sz,
+        width: sat.w,
+        height: sat.h,
+        accentColor: exp.color,
+        kicker: sat.kicker,
+        title: sat.title,
+        lines: sat.lines,
+      });
+    }
+
+    openVolumetricBar({
       nodeId: resolvedId,
       kicker: `CHAMBER 02 // ${exp.category.toUpperCase()} // ${exp.period}`,
       title: `${exp.role} — ${exp.org}`,
-      summary: exp.summary,
+      summary: `${exp.summary} ${exp.highlights.join(' ')}`,
       metrics: [
         { label: 'Organization', value: exp.org },
         { label: 'Period', value: exp.period },
-        { label: 'Location', value: exp.location },
       ],
-      codeSnippet: `${exp.highlights.map((h) => `• ${h}`).join('\n')}\n\nTags: ${exp.tags.join(' · ')}`,
-      linkLabel: 'Return to Experience Strata',
+      codeSnippet: '',
+      linkLabel: 'Return to Strata',
       linkHref: '#chamber-experience',
       coordsText: `STRATA (${exp.x}, ${exp.y}, ${exp.z})`,
       inspectable3d: true,
@@ -1391,49 +1630,82 @@ async function bootstrap(): Promise<void> {
 
   const inspectProject = (proj: ProjectNodeSpec, nodeId?: number): void => {
     const resolvedId = nodeId ?? nodeIdByProjectId.get(proj.id) ?? null;
-    // Dolly toward the Hardware Stencil-Buffer Portal aperture
-    audio.triggerWarpFlyBy(-1, 0.36);
+    clearEphemeral3D();
+    activePortalProject = proj;
+    portalRoomEntered = false;
+    canvas.setPortalRoom(0, 0);
+
+    // Fly straight through the Stencil-Buffer Portal aperture into its dedicated Z-room
+    audio.triggerWarpFlyBy(-1, 0.5);
     canvas.flyTo(
-      { x: proj.x, y: proj.y, z: proj.z + 110 },
-      { duration: reducedMotion ? 0 : 680 }
+      { x: proj.x, y: proj.y, z: proj.z - 220 },
+      { duration: reducedMotion ? 0 : 760 }
     );
-    openDetailOverlay({
+    if (reducedMotion) {
+      enterPortalRoom(proj);
+    }
+
+    openVolumetricBar({
       nodeId: resolvedId,
-      kicker: proj.kicker,
+      kicker: `${proj.kicker} // PORTAL 0${proj.portalId}`,
       title: `${proj.title} — ${proj.subtitle}`,
-      summary: proj.summary,
+      summary: `${proj.summary} ${proj.highlights.join(' ')}`,
       metrics: proj.metrics,
-      codeSnippet: `${proj.highlights.map((h) => `• ${h}`).join('\n')}\n\n${proj.codeSnippet}\n\nStack: ${proj.stack.join(' · ')}`,
-      linkLabel: 'Return to Projects Blueprint',
+      codeSnippet: '',
+      linkLabel: 'Projects Overview',
       linkHref: '#chamber-projects',
-      coordsText: `PORTAL (${proj.x}, ${proj.y}, ${proj.z}) · ESC TO EXIT`,
+      coordsText: `PORTAL 0${proj.portalId} (${proj.x}, ${proj.y}, ${proj.z})`,
       inspectable3d: true,
       focusZ: proj.z,
       returnZ: -4200,
+      closeLabel: 'EXIT PORTAL [Esc]',
     });
   };
 
   const inspectArchiveIndex = (index: number, nodeId?: number): void => {
     const entry = getArchiveEntry(index);
     const resolvedId = nodeId ?? archiveNodeIdByIndex.get(index) ?? null;
+    clearEphemeral3D();
+    canvas.setPortalRoom(0, 0);
+    activePortalProject = null;
+    portalRoomEntered = false;
+
+    const extractZ = entry.z - 160;
     canvas.flyTo(
-      { x: entry.x, y: entry.y, z: entry.z },
-      { duration: reducedMotion ? 0 : 600 }
+      { x: 0, y: 0, z: entry.z + 180 },
+      { duration: reducedMotion ? 0 : 620 }
     );
-    openDetailOverlay({
+
+    // Spawn extracted 3D specimen card at the center focal plane
+    spawnFloating3DPlate({
+      x: 0,
+      y: 0,
+      z: extractZ,
+      width: 268,
+      height: 126,
+      accentColor: [0.839, 0.184, 0.0, 0.96],
+      kicker: `${entry.code} // ${entry.category}`,
+      title: entry.title.toUpperCase(),
+      lines: [
+        `${entry.metricLabel.toUpperCase()}: ${entry.metricValue.toUpperCase()}`,
+        ...wrapLines(entry.summary, 36, 2).map((l) => l.toUpperCase()),
+      ],
+    });
+
+    openVolumetricBar({
       nodeId: resolvedId,
       kicker: `CHAMBER 04 // ${entry.code} // ${entry.category}`,
       title: entry.title,
       summary: entry.summary,
       metrics: [
         { label: entry.metricLabel, value: entry.metricValue },
-        { label: 'Index', value: `${entry.index + 1} / ${ARCHIVE_COUNT.toLocaleString()}` },
-        { label: 'Depth Z', value: `${entry.z.toFixed(1)}` },
       ],
-      codeSnippet: entry.codeSnippet,
+      codeSnippet: '',
       linkLabel: 'Jump to Projects',
       linkHref: '#chamber-projects',
-      coordsText: `HELIX (${entry.x}, ${entry.y}, ${entry.z})`,
+      coordsText: `SPECIMEN (${entry.x}, ${entry.y}, ${entry.z})`,
+      focusZ: entry.z,
+      returnZ: -6800,
     });
   };
 
@@ -1443,19 +1715,39 @@ async function bootstrap(): Promise<void> {
       return;
     }
 
-    openDetailOverlay({
+    clearEphemeral3D();
+    canvas.setPortalRoom(0, 0);
+    activePortalProject = null;
+    portalRoomEntered = false;
+
+    // Spawn in-world spatial confirmation readout inside the octagonal Thomas Attractor console
+    spawnFloating3DPlate({
+      x: 0,
+      y: -124,
+      z: -8785,
+      width: 280,
+      height: 70,
+      accentColor: action.color,
+      kicker: `UPLINK READY // ${action.sublabel}`,
+      title: action.label,
+      lines: [
+        action.id === 'contact'
+          ? `${PROFILE.emailPrimary.toUpperCase()} · ${PROFILE.emailPenn.toUpperCase()}`
+          : (action.href ?? PROFILE.resumeUrl).toUpperCase(),
+      ],
+    });
+
+    openVolumetricBar({
       nodeId: nodeId ?? null,
       kicker: `CHAMBER 05 // TERMINAL // ${action.sublabel}`,
       title: action.label,
       summary: action.summary,
-      metrics: [
-        { label: 'Depth', value: 'Z = -8800' },
-        { label: 'Channel', value: action.id.toUpperCase() },
-      ],
-      codeSnippet: action.codeSnippet,
-      linkLabel: action.href ? `Open ${action.label}` : 'Return to Surface [Z: 0]',
+      metrics: [],
+      codeSnippet: '',
+      linkLabel: action.href ? `Open ${action.label}` : 'Return to Surface',
       linkHref: action.href ?? '#chamber-monolith',
       coordsText: `DECK (${action.x}, ${action.y}, ${action.z})`,
+      copyEmail: action.id === 'contact' ? PROFILE.emailPrimary : undefined,
     });
   };
 
@@ -1536,6 +1828,14 @@ async function bootstrap(): Promise<void> {
     hud.updateStats(stats);
     rmStage.showChamber(stats.cameraZ);
     audio.updateFromStats(stats);
+
+    if (activePortalProject) {
+      if (!portalRoomEntered && stats.cameraZ <= activePortalProject.z - 40) {
+        enterPortalRoom(activePortalProject);
+      } else if (portalRoomEntered && stats.cameraZ > activePortalProject.z + 20) {
+        closeOverlay(false, false);
+      }
+    }
   });
 
   canvas.on('node:hover', (event: NodePointerEvent) => {

@@ -3,10 +3,12 @@ import {
   encodeAddLinePacket,
   encodeAddNodePacket,
   encodeAddProcedural,
+  encodeClearGroup,
   encodeDestroyPacket,
   encodeFlyToPacket,
   encodeSetFx,
   encodeSetOrbit,
+  encodeSetPortalRoom,
   encodeSetScatterPacket,
   encodeSetTheme,
   encodeTextBuffer,
@@ -324,6 +326,18 @@ export class InfiniteCanvas {
         focusZ === null ? 0 : strength
       )
     );
+  }
+
+  /** Enter or exit a Stencil Z-Room (`roomId` 0..6, `0` = outside) with optional fade in `[0, 1]`. */
+  setPortalRoom(roomId: number, roomFade = 1.0): void {
+    this.assertNotDestroyed();
+    this.postPacket(encodeSetPortalRoom(roomId, roomFade));
+  }
+
+  /** Remove all ephemeral nodes, strokes, and glyphs matching `groupId` / `chamberId`. */
+  clearGroup(groupId: number): void {
+    this.assertNotDestroyed();
+    this.postPacket(encodeClearGroup(groupId));
   }
 
   /** Set global depth-scatter intensity multiplier (0 disables scatter). */

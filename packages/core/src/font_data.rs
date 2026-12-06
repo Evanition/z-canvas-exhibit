@@ -34,6 +34,7 @@ pub struct BitpackGlyphRecord {
     pub decrypt_threshold: f32,
     pub hash_seed: u32,
     pub flags: u32,
+    pub chamber_id: u32,
 }
 
 /// Pack 6 rows of 5-bit binary patterns (MSB = x=0 left, LSB = x=4 right) into a 30-bit `u32`.
@@ -1257,6 +1258,7 @@ pub fn generate_bitpack_glyphs(
                 decrypt_threshold,
                 hash_seed: h,
                 flags,
+                chamber_id,
             });
         }
         pen_x += cell_advance;

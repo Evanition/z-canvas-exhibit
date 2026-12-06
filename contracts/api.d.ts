@@ -73,6 +73,8 @@ export interface NodeConfig {
   visible?: boolean;
   /** Mark this node as a WebGPU hardware Stencil-Buffer Portal aperture (default: false). */
   portal?: boolean;
+  /** 3-bit Stencil Portal room ID (1..6; defaults to 1 when `portal: true`). */
+  portalId?: number;
   /** Procedural fragment shader variant for this node (default: 'standard'). */
   shaderKind?: NodeShaderKind;
 }
@@ -270,6 +272,12 @@ export declare class InfiniteCanvas {
 
   /** Isolate a Z-layer plane (`focusZ`) by dimming/desaturating sibling layers; pass `null` or `strength = 0` to disable. */
   setFocusIsolation(focusZ: number | null, strength?: number): void;
+
+  /** Enter or exit a Stencil Z-Room (`roomId` 0..6, `0` = outside) with optional fade in `[0, 1]`. */
+  setPortalRoom(roomId: number, roomFade?: number): void;
+
+  /** Remove all ephemeral nodes, strokes, and glyphs matching `groupId` / `chamberId`. */
+  clearGroup(groupId: number): void;
 
   /** Set global depth-scatter intensity multiplier (0 disables scatter). */
   setScatterStrength(value: number): void;

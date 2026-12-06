@@ -7,7 +7,8 @@ use wgpu::util::DeviceExt;
 use crate::types::{
     BitpackGlyphGpu, CameraUniform, DrawIndirectArgs, FxUniform, NodeGpu, RenderFrameStats,
     StrokeGpu, NODE_FLAG_PORTAL, NODE_KIND_FLUID_RAYTRACE, NODE_KIND_MASK,
-    NODE_KIND_MOIRE_RETICLE, NODE_KIND_SDF_PORTAL, NODE_KIND_SHIFT,
+    NODE_KIND_MOIRE_RETICLE, NODE_KIND_SDF_PORTAL, NODE_KIND_SHIFT, NODE_PORTAL_ID_MASK,
+    NODE_PORTAL_ID_SHIFT,
 };
 
 const CULL_WORKGROUP_SIZE: u32 = 64;
@@ -15,6 +16,7 @@ const VORTEX_PARTICLE_COUNT: u32 = 2048;
 const FLUID_GRID_SIZE: u32 = 64;
 const FLUID_WORKGROUP_SIZE: u32 = 8;
 const FLUID_CELL_COUNT: usize = (FLUID_GRID_SIZE * FLUID_GRID_SIZE) as usize;
+const PORTAL_SLOT_COUNT: usize = 6;
 const INITIAL_CAPACITY: usize = 64;
 const STAGING_RING_SIZE: usize = 3;
 
@@ -39,6 +41,16 @@ struct VortexParticle {
     vel_seed: [f32; 4],
 }
 const _: () = assert!(std::mem::size_of::<VortexParticle>() == 32);
+
+#[repr(C)]
+#[derive(Copy, Clone, Debug, Pod, Zeroable)]
+struct PortalIdUniform {
+    id: u32,
+    _pad0: u32,
+    _pad1: u32,
+    _pad2: u32,
+}
+const _: () = assert!(std::mem::size_of::<PortalIdUniform>() == 16);
 
 struct StagingSlot {
     buffer: wgpu::Buffer,
@@ -89,15 +101,19 @@ pub struct Renderer {
     node_buffer: wgpu::Buffer,
     node_capacity: usize,
     node_count: u32,
-    has_portal_nodes: bool,
+    portal_id_mask: u8,
     has_translucent_nodes: bool,
+    portal_room_active: f32,
+    portal_room_fade: f32,
     visible_indices_buffer: wgpu::Buffer,
     indirect_buffer: wgpu::Buffer,
 
-    // Hardware stencil-buffer portal & diegetic instrument overlay pipelines
+    // Hardware stencil-buffer multi-portal (1..6), Z-room & diegetic instrument overlay pipelines
+    portal_id_bgs: [wgpu::BindGroup; PORTAL_SLOT_COUNT],
     portal_mask_pipeline: wgpu::RenderPipeline,
     portal_interior_pipeline: wgpu::RenderPipeline,
     portal_border_pipeline: wgpu::RenderPipeline,
+    portal_room_fullscreen_pipeline: wgpu::RenderPipeline,
     instrument_pipeline: wgpu::RenderPipeline,
 
     // Stroke render pipeline & buffers
@@ -246,6 +262,7 @@ impl Renderer {
             fx_flags: [0.0, 0.75, 0.18, 0.0],
             instrument_params: [0.0, 1.0, 0.0, 38.0_f32.to_radians()],
             inspect_params: [0.0; 4],
+            portal_params: [0.0; 4],
         };
         let fx_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("z-canvas-fx-uniform"),
@@ -660,31 +677,78 @@ impl Renderer {
             wgpu::DepthBiasState::default(),
         );
 
-        // Hardware Stencil-Buffer Portal & Diegetic Instrument Overlay Pipelines
-        let camera_only_pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("z-canvas-camera-only-pl"),
-            bind_group_layouts: &[Some(&camera_bind_group_layout)],
-            immediate_size: 0,
+        // Hardware Stencil-Buffer Multi-Portal (1..6), Z-Room & Diegetic Instrument Overlay Pipelines
+        let portal_id_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("z-canvas-portal-id-bgl"),
+            entries: &[wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: std::num::NonZeroU64::new(
+                        std::mem::size_of::<PortalIdUniform>() as u64,
+                    ),
+                },
+                count: None,
+            }],
         });
+        let portal_id_bgs: [wgpu::BindGroup; PORTAL_SLOT_COUNT] = std::array::from_fn(|idx| {
+            let pid = (idx as u32) + 1;
+            let buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some(&format!("z-canvas-portal-id-{pid}")),
+                contents: bytemuck::bytes_of(&PortalIdUniform {
+                    id: pid,
+                    _pad0: 0,
+                    _pad1: 0,
+                    _pad2: 0,
+                }),
+                usage: wgpu::BufferUsages::UNIFORM,
+            });
+            device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some(&format!("z-canvas-portal-id-bg-{pid}")),
+                layout: &portal_id_bgl,
+                entries: &[wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: buf.as_entire_binding(),
+                }],
+            })
+        });
+        let portal_pipeline_layout =
+            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("z-canvas-portal-pl"),
+                bind_group_layouts: &[
+                    Some(&camera_bind_group_layout),
+                    Some(&node_bind_group_layout),
+                    Some(&portal_id_bgl),
+                ],
+                immediate_size: 0,
+            });
         let portal_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("portal.wgsl"),
             source: wgpu::ShaderSource::Wgsl(include_str!("../shaders/portal.wgsl").into()),
         });
         let portal_mask_pipeline = create_portal_mask_pipeline(
             &device,
-            &node_pipeline_layout,
+            &portal_pipeline_layout,
             &portal_shader,
             format,
         );
         let portal_interior_pipeline = create_portal_interior_pipeline(
             &device,
-            &camera_only_pl,
+            &portal_pipeline_layout,
             &portal_shader,
             format,
         );
         let portal_border_pipeline = create_portal_border_pipeline(
             &device,
-            &node_pipeline_layout,
+            &portal_pipeline_layout,
+            &portal_shader,
+            format,
+        );
+        let portal_room_fullscreen_pipeline = create_portal_room_fullscreen_pipeline(
+            &device,
+            &portal_pipeline_layout,
             &portal_shader,
             format,
         );
@@ -775,13 +839,17 @@ impl Renderer {
             node_buffer,
             node_capacity: INITIAL_CAPACITY,
             node_count: 0,
-            has_portal_nodes: false,
+            portal_id_mask: 0,
             has_translucent_nodes: false,
+            portal_room_active: 0.0,
+            portal_room_fade: 0.0,
             visible_indices_buffer,
             indirect_buffer,
+            portal_id_bgs,
             portal_mask_pipeline,
             portal_interior_pipeline,
             portal_border_pipeline,
+            portal_room_fullscreen_pipeline,
             instrument_pipeline,
             stroke_pipeline,
             stroke_bind_group_layout,
@@ -817,17 +885,26 @@ impl Renderer {
 
     pub fn upload_nodes(&mut self, nodes: &[NodeGpu]) {
         self.node_count = nodes.len() as u32;
-        self.has_portal_nodes = nodes
-            .iter()
-            .any(|n| (n.size_rot_flags[3].to_bits() & NODE_FLAG_PORTAL) != 0);
-        self.has_translucent_nodes = nodes.iter().any(|n| {
+        let mut portal_mask = 0u8;
+        let mut has_translucent = false;
+        for n in nodes {
             let flags = n.size_rot_flags[3].to_bits();
-            let kind = (flags & NODE_KIND_MASK) >> NODE_KIND_SHIFT;
-            (flags & NODE_FLAG_PORTAL) == 0
-                && (n.color[3] < 0.85
+            if (flags & NODE_FLAG_PORTAL) != 0 {
+                let raw_pid = (flags & NODE_PORTAL_ID_MASK) >> NODE_PORTAL_ID_SHIFT;
+                let pid = if raw_pid == 0 { 1 } else { raw_pid.clamp(1, 6) };
+                portal_mask |= 1u8 << (pid - 1);
+            } else {
+                let kind = (flags & NODE_KIND_MASK) >> NODE_KIND_SHIFT;
+                if n.color[3] < 0.85
                     || kind == NODE_KIND_SDF_PORTAL
-                    || kind == NODE_KIND_MOIRE_RETICLE)
-        });
+                    || kind == NODE_KIND_MOIRE_RETICLE
+                {
+                    has_translucent = true;
+                }
+            }
+        }
+        self.portal_id_mask = portal_mask;
+        self.has_translucent_nodes = has_translucent;
         self.has_fluid_nodes = nodes.iter().any(|n| {
             ((n.size_rot_flags[3].to_bits() & NODE_KIND_MASK) >> NODE_KIND_SHIFT)
                 == NODE_KIND_FLUID_RAYTRACE
@@ -925,6 +1002,8 @@ impl Renderer {
 
     pub fn update_fx(&mut self, fx: &FxUniform) {
         self.vortex_enabled = fx.fx_flags[0] > 0.5;
+        self.portal_room_active = fx.portal_params[0];
+        self.portal_room_fade = fx.portal_params[1].clamp(0.0, 1.0);
         let mut uploaded = *fx;
         uploaded.fx_flags[2] = uploaded.fx_flags[2].clamp(0.18, 1.0);
         self.queue
@@ -1050,8 +1129,19 @@ impl Renderer {
                 multiview_mask: None,
             });
 
+            let active_node_bg = &self.node_bind_groups[self.fluid_ping];
+
+            if self.portal_room_active > 0.5 && self.portal_room_fade > 0.005 {
+                let room_idx = ((self.portal_room_active.round() as i32).clamp(1, 6) - 1) as usize;
+                rpass.set_pipeline(&self.portal_room_fullscreen_pipeline);
+                rpass.set_bind_group(0, &self.camera_bind_group, &[]);
+                rpass.set_bind_group(1, active_node_bg, &[]);
+                rpass.set_bind_group(2, &self.portal_id_bgs[room_idx], &[]);
+                rpass.draw(0..3, 0..1);
+                draw_calls += 1;
+            }
+
             if self.node_count > 0 {
-                let active_node_bg = &self.node_bind_groups[self.fluid_ping];
                 rpass.set_pipeline(&self.opaque_node_pipeline);
                 rpass.set_bind_group(0, &self.camera_bind_group, &[]);
                 rpass.set_bind_group(1, active_node_bg, &[]);
@@ -1066,22 +1156,31 @@ impl Renderer {
                     draw_calls += 1;
                 }
 
-                if self.has_portal_nodes {
-                    rpass.set_stencil_reference(1);
-                    rpass.set_pipeline(&self.portal_mask_pipeline);
-                    rpass.set_bind_group(0, &self.camera_bind_group, &[]);
-                    rpass.set_bind_group(1, active_node_bg, &[]);
-                    rpass.draw_indirect(&self.indirect_buffer, 0);
-                    draw_calls += 1;
+                if self.portal_room_active < 0.5 && self.portal_id_mask != 0 {
+                    for pid in 1u32..=(PORTAL_SLOT_COUNT as u32) {
+                        if (self.portal_id_mask & (1u8 << (pid - 1))) != 0 {
+                            let pid_bg = &self.portal_id_bgs[(pid - 1) as usize];
+                            rpass.set_stencil_reference(pid);
+                            rpass.set_pipeline(&self.portal_mask_pipeline);
+                            rpass.set_bind_group(0, &self.camera_bind_group, &[]);
+                            rpass.set_bind_group(1, active_node_bg, &[]);
+                            rpass.set_bind_group(2, pid_bg, &[]);
+                            rpass.draw_indirect(&self.indirect_buffer, 0);
+                            draw_calls += 1;
 
-                    rpass.set_pipeline(&self.portal_interior_pipeline);
-                    rpass.set_bind_group(0, &self.camera_bind_group, &[]);
-                    rpass.draw(0..3, 0..1);
-                    draw_calls += 1;
+                            rpass.set_pipeline(&self.portal_interior_pipeline);
+                            rpass.set_bind_group(0, &self.camera_bind_group, &[]);
+                            rpass.set_bind_group(1, active_node_bg, &[]);
+                            rpass.set_bind_group(2, pid_bg, &[]);
+                            rpass.draw(0..3, 0..1);
+                            draw_calls += 1;
+                        }
+                    }
 
                     rpass.set_pipeline(&self.portal_border_pipeline);
                     rpass.set_bind_group(0, &self.camera_bind_group, &[]);
                     rpass.set_bind_group(1, active_node_bg, &[]);
+                    rpass.set_bind_group(2, &self.portal_id_bgs[0], &[]);
                     rpass.draw_indirect(&self.indirect_buffer, 0);
                     draw_calls += 1;
                 }
@@ -1623,6 +1722,53 @@ fn create_portal_interior_pipeline(
                 read_mask: 0xFF,
                 write_mask: 0x00,
             },
+            bias: wgpu::DepthBiasState::default(),
+        }),
+        multisample: wgpu::MultisampleState::default(),
+        multiview_mask: None,
+        cache: None,
+    })
+}
+
+fn create_portal_room_fullscreen_pipeline(
+    device: &wgpu::Device,
+    layout: &wgpu::PipelineLayout,
+    shader: &wgpu::ShaderModule,
+    format: wgpu::TextureFormat,
+) -> wgpu::RenderPipeline {
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("z-canvas-portal-room-fullscreen-pipeline"),
+        layout: Some(layout),
+        vertex: wgpu::VertexState {
+            module: shader,
+            entry_point: Some("vs_interior"),
+            buffers: &[],
+            compilation_options: Default::default(),
+        },
+        fragment: Some(wgpu::FragmentState {
+            module: shader,
+            entry_point: Some("fs_room"),
+            targets: &[Some(wgpu::ColorTargetState {
+                format,
+                blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                write_mask: wgpu::ColorWrites::ALL,
+            })],
+            compilation_options: Default::default(),
+        }),
+        primitive: wgpu::PrimitiveState {
+            topology: wgpu::PrimitiveTopology::TriangleList,
+            strip_index_format: None,
+            front_face: wgpu::FrontFace::Ccw,
+            cull_mode: None,
+            unclipped_depth: false,
+            polygon_mode: wgpu::PolygonMode::Fill,
+            conservative: false,
+        },
+        depth_stencil: Some(wgpu::DepthStencilState {
+            format: wgpu::TextureFormat::Depth24PlusStencil8,
+            depth_write_enabled: Some(false),
+            depth_compare: Some(wgpu::CompareFunction::Always),
+            stencil: wgpu::StencilState::default(),
             bias: wgpu::DepthBiasState::default(),
         }),
         multisample: wgpu::MultisampleState::default(),

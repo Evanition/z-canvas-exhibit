@@ -5,6 +5,8 @@ pub const NODE_FLAG_INTERACTIVE: u32 = 1 << 1;
 pub const NODE_FLAG_HOVERED: u32 = 1 << 2;
 pub const NODE_FLAG_SELECTED: u32 = 1 << 3;
 pub const NODE_FLAG_PORTAL: u32 = 1 << 8;
+pub const NODE_PORTAL_ID_SHIFT: u32 = 9;
+pub const NODE_PORTAL_ID_MASK: u32 = 0xE00;
 
 pub const NODE_KIND_SHIFT: u32 = 4;
 pub const NODE_KIND_MASK: u32 = 0xF0;
@@ -47,6 +49,8 @@ pub const OP_SET_FX: u32 = 14;
 pub const OP_ADD_PROCEDURAL: u32 = 15;
 pub const OP_SET_THEME: u32 = 16;
 pub const OP_SET_ORBIT: u32 = 17;
+pub const OP_SET_PORTAL_ROOM: u32 = 18;
+pub const OP_CLEAR_GROUP: u32 = 19;
 
 /// Camera uniform buffer matching `CameraUniform` in WGSL (128 bytes).
 #[repr(C)]
@@ -108,7 +112,7 @@ pub struct DrawIndirectArgs {
 const _: () = assert!(std::mem::size_of::<DrawIndirectArgs>() == 16);
 const _: () = assert!(std::mem::size_of::<DrawIndirectArgs>() % 16 == 0);
 
-/// Optional post/field FX uniform buffer matching `FxUniform` in WGSL (64 bytes).
+/// Optional post/field FX uniform buffer matching `FxUniform` in WGSL (80 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct FxUniform {
@@ -116,8 +120,9 @@ pub struct FxUniform {
     pub fx_flags: [f32; 4],
     pub instrument_params: [f32; 4],
     pub inspect_params: [f32; 4],
+    pub portal_params: [f32; 4],
 }
-const _: () = assert!(std::mem::size_of::<FxUniform>() == 64);
+const _: () = assert!(std::mem::size_of::<FxUniform>() == 80);
 const _: () = assert!(std::mem::size_of::<FxUniform>() % 16 == 0);
 
 impl Default for FxUniform {
@@ -127,6 +132,7 @@ impl Default for FxUniform {
             fx_flags: [0.0, 0.75, 0.18, 0.0],
             instrument_params: [0.0, 1.0, 0.0, 46.0_f32.to_radians()],
             inspect_params: [0.0; 4],
+            portal_params: [0.0; 4],
         }
     }
 }

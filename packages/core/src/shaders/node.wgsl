@@ -11,6 +11,7 @@ struct FxUniform {
     fx_flags: vec4<f32>,
     instrument_params: vec4<f32>,
     inspect_params: vec4<f32>,
+    portal_params: vec4<f32>,
 };
 
 fn orbit_vec3(v: vec3<f32>, yaw: f32, pitch: f32) -> vec3<f32> {
@@ -1471,25 +1472,14 @@ fn shade_node_finish(
         shaded_alpha = shaded_alpha * mix(1.0, 0.16, z_sep);
     }
 
-    // Screen-space Bayer 8x8 + IGN stipple dither dissolve + smooth near-eye fade-out
+    // Smooth near/far depth alpha attenuation + atmospheric depth fog (zero stipple shimmer)
     let far_p = camera.planes_vel_time.y;
-    let near_fade = smoothstep(130.0, 340.0, in.view_dist);
-    let far_vis = 1.0 - smoothstep(far_p * 0.72, far_p, in.view_dist);
-    let depth_vis = near_fade * far_vis;
-    let p_bayer = vec2<u32>(floor(in.clip_pos.xy)) & vec2<u32>(7u, 7u);
-    let m_bayer = p_bayer.x ^ p_bayer.y;
-    let b_idx = (((((p_bayer.y & 1u) << 1u) | (m_bayer & 1u)) << 4u)
-              | (((((p_bayer.y >> 1u) & 1u) << 1u) | ((m_bayer >> 1u) & 1u)) << 2u))
-              | ((((p_bayer.y >> 2u) & 1u) << 1u) | ((m_bayer >> 2u) & 1u));
-    let bayer = (f32(b_idx) + 0.5) / 64.0;
-    let ign = fract(52.9829189 * fract(dot(floor(in.clip_pos.xy), vec2<f32>(0.06711056, 0.00583715))));
-    let dither = mix(bayer, ign, 0.35);
-    if (depth_vis < dither) {
-        discard;
-    }
+    let near_fade = smoothstep(240.0, 520.0, in.view_dist);
+    let far_vis = 1.0 - smoothstep(far_p * 0.68, far_p * 0.96, in.view_dist);
+    let fog_t = smoothstep(far_p * 0.55, far_p * 0.96, in.view_dist);
 
-    let final_rgb = shaded_rgb;
-    let final_alpha = shaded_alpha * outer_mask * near_fade;
+    let final_rgb = mix(shaded_rgb, camera.bg_color.rgb, fog_t * 0.85);
+    let final_alpha = shaded_alpha * outer_mask * near_fade * far_vis;
 
     if (final_alpha < 0.005) {
         discard;

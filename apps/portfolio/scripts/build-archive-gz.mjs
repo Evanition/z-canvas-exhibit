@@ -17,46 +17,48 @@ async function main() {
     const t = i / (ARCHIVE_COUNT - 1);
     const z = -6000 - t * 1800;
     const theta = i * GOLDEN_ANGLE;
-    const radius = 152 + 48 * Math.sin(t * Math.PI * 8 + (i % 11) * 0.27);
+    // Wide cylindrical corridor [185..340] so the central Lorenz Attractor breathes cleanly
+    const radius = 262.5 + 77.5 * Math.sin(t * Math.PI * 8 + (i % 11) * 0.27);
     const x = Math.cos(theta) * radius;
     const y = Math.sin(theta) * radius * 0.72;
+    const rot = theta + Math.PI * 0.5;
 
-    // Architectural Paper & Ink plates: obsidian/graphite index plates with periodic International Orange & Technical Cobalt milestones
+    // Translucent alpha (< 0.85) routes through translucent_node_pipeline (no depth holes / Z-fighting)
     let r;
     let g;
     let b;
     let a;
     if (i % 48 === 0) {
-      // International Orange #FF3B00 milestone plate
+      // International Orange #FF3B00 milestone sliver
       r = 1.0;
       g = 0.231;
       b = 0.0;
-      a = 0.96;
+      a = 0.78;
     } else if (i % 120 === 24) {
-      // Technical Cobalt #0044CC plate
+      // Technical Cobalt #0044CC sliver
       r = 0.0;
       g = 0.267;
       b = 0.8;
-      a = 0.92;
+      a = 0.76;
     } else {
       // Obsidian #111111 -> Graphite #464542 gradient along Z
       r = 0.067 + 0.21 * t;
       g = 0.067 + 0.205 * t;
       b = 0.067 + 0.195 * t;
-      a = 0.92;
+      a = 0.72 + 0.05 * t;
     }
 
     const base = i * FLOATS_PER_NODE;
     floats[base + 0] = Number(x.toFixed(1));
     floats[base + 1] = Number(y.toFixed(1));
     floats[base + 2] = Number(z.toFixed(1));
-    floats[base + 3] = 16;
-    floats[base + 4] = 11;
-    floats[base + 5] = (i % 12) * 0.08;
+    floats[base + 3] = 6.5;
+    floats[base + 4] = 3.8;
+    floats[base + 5] = Number(rot.toFixed(4));
     floats[base + 6] = r;
     floats[base + 7] = g;
     floats[base + 8] = b;
-    floats[base + 9] = a;
+    floats[base + 9] = Number(a.toFixed(3));
   }
 
   const rawBytes = new Uint8Array(floats.buffer, floats.byteOffset, floats.byteLength);

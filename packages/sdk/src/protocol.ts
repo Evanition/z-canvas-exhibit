@@ -33,12 +33,16 @@ export const OP_SET_FX = 14 as const;
 export const OP_ADD_PROCEDURAL = 15 as const;
 export const OP_SET_THEME = 16 as const;
 export const OP_SET_ORBIT = 17 as const;
+export const OP_SET_PORTAL_ROOM = 18 as const;
+export const OP_CLEAR_GROUP = 19 as const;
 
 export const NODE_FLAG_VISIBLE = 1 << 0;
 export const NODE_FLAG_INTERACTIVE = 1 << 1;
 export const NODE_FLAG_HOVERED = 1 << 2;
 export const NODE_FLAG_SELECTED = 1 << 3;
 export const NODE_FLAG_PORTAL = 1 << 8;
+export const NODE_PORTAL_ID_SHIFT = 9;
+export const NODE_PORTAL_ID_MASK = 0xe00;
 
 export const NODE_KIND_SHIFT = 4;
 export const NODE_KIND_MASK = 0xf0;
@@ -96,7 +100,9 @@ export type Opcode =
   | typeof OP_SET_FX
   | typeof OP_ADD_PROCEDURAL
   | typeof OP_SET_THEME
-  | typeof OP_SET_ORBIT;
+  | typeof OP_SET_ORBIT
+  | typeof OP_SET_PORTAL_ROOM
+  | typeof OP_CLEAR_GROUP;
 
 export type DecodedCommand =
   | { op: typeof OP_RESIZE; width: number; height: number; dpr: number }
@@ -181,6 +187,15 @@ export type DecodedCommand =
       pitch: number;
       focusZ: number;
       isolationStrength: number;
+    }
+  | {
+      op: typeof OP_SET_PORTAL_ROOM;
+      roomId: number;
+      roomFade: number;
+    }
+  | {
+      op: typeof OP_CLEAR_GROUP;
+      groupId: number;
     };
 
 export interface InitWorkerMessage {
@@ -574,11 +589,15 @@ export function encodeAddNodePacket(id: number, config: NodeConfig): ArrayBuffer
   const color = config.color !== undefined ? parseColor(config.color) : ([1, 1, 1, 1] as RGBA);
   const visible = config.visible !== false;
   const interactive = config.interactive !== false;
+  const portalIdBits = config.portal
+    ? (Math.min(6, Math.max(1, Math.round(config.portalId ?? 1))) & 0x7) << NODE_PORTAL_ID_SHIFT
+    : 0;
   const kindBits = (shaderKindToBits(config.shaderKind) & 0x0f) << NODE_KIND_SHIFT;
   const flags =
     (visible ? NODE_FLAG_VISIBLE : 0) |
     (interactive ? NODE_FLAG_INTERACTIVE : 0) |
     (config.portal ? NODE_FLAG_PORTAL : 0) |
+    portalIdBits |
     kindBits;
 
   f32[0] = OP_ADD_NODE;
@@ -759,6 +778,28 @@ export function encodeSetOrbit(
 
 export const encodeSetOrbitPacket = encodeSetOrbit;
 
+export function encodeSetPortalRoom(roomId: number, roomFade = 1.0): ArrayBuffer {
+  const buf = new ArrayBuffer(3 * 4);
+  const f32 = new Float32Array(buf);
+  f32[0] = OP_SET_PORTAL_ROOM;
+  f32[1] = roomId;
+  f32[2] = roomFade;
+  return buf;
+}
+
+export const encodeSetPortalRoomPacket = encodeSetPortalRoom;
+
+export function encodeClearGroup(groupId: number): ArrayBuffer {
+  const buf = new ArrayBuffer(2 * 4);
+  const f32 = new Float32Array(buf);
+  const u32 = new Uint32Array(buf);
+  f32[0] = OP_CLEAR_GROUP;
+  u32[1] = groupId >>> 0;
+  return buf;
+}
+
+export const encodeClearGroupPacket = encodeClearGroup;
+
 /**
  * Pure decoder for transferable Float32Array/Uint32Array command packets.
  * Mirrors the Rust `process_command_packet` decoding rules in `contracts/protocol.md` §4.2.
@@ -914,6 +955,17 @@ export function decodeCommandPacket(buffer: ArrayBuffer): DecodedCommand {
         pitch: f32[2]!,
         focusZ: f32[3]!,
         isolationStrength: f32[4]!,
+      };
+    case OP_SET_PORTAL_ROOM:
+      return {
+        op: OP_SET_PORTAL_ROOM,
+        roomId: f32[1]!,
+        roomFade: f32[2]!,
+      };
+    case OP_CLEAR_GROUP:
+      return {
+        op: OP_CLEAR_GROUP,
+        groupId: u32[1]!,
       };
     default:
       throw new Error(`Unknown command opcode: ${String(op)}`);
