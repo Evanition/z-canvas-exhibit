@@ -264,10 +264,10 @@ fn eval_sdf_portal(uv_aspect: vec2<f32>, parallax: vec2<f32>, time: f32, node_id
         let key = max(dot(n, normalize(vec3<f32>(0.6, 0.8, 0.7))), 0.0);
         let cobalt = vec3<f32>(0.0, 0.267, 0.8);
         let graphite = vec3<f32>(0.14, 0.16, 0.20);
-        let orange = vec3<f32>(1.0, 0.231, 0.0);
+        let orange = vec3<f32>(0.839, 0.184, 0.0);
         let rim = mix(cobalt, orange, 0.25 + 0.25 * sin(time * 1.3 + p.y * 3.0));
         let rgb = mix(graphite * (0.65 + 0.35 * key), rim, fresnel * 0.82);
-        return vec4<f32>(rgb, 0.44 + fresnel * 0.36);
+        return vec4<f32>(rgb, 0.26 + fresnel * 0.26);
     }
 
     let bg = vec3<f32>(0.02, 0.03, 0.07);
@@ -1059,9 +1059,29 @@ fn eval_looking_glass(
     return vec4<f32>(rgb, 0.96);
 }
 
+fn grade_paper_print_plate(rgb: vec3<f32>) -> vec3<f32> {
+    let ground = vec3<f32>(0.10, 0.10, 0.095);
+    let paper_white = vec3<f32>(0.949, 0.937, 0.914);
+    let orange = vec3<f32>(0.839, 0.184, 0.0);
+    let cobalt = vec3<f32>(0.0, 0.267, 0.80);
+
+    let luma = dot(rgb, vec3<f32>(0.299, 0.587, 0.114));
+    let warm_w = smoothstep(0.04, 0.26, rgb.r - min(rgb.g, rgb.b)) * step(rgb.b * 0.95, rgb.r);
+    let cool_w = smoothstep(0.05, 0.30, rgb.b - rgb.r);
+
+    var line_col = paper_white;
+    line_col = mix(line_col, mix(cobalt, paper_white, smoothstep(0.55, 0.95, luma)), cool_w * 0.72);
+    line_col = mix(line_col, mix(orange, paper_white, smoothstep(0.75, 1.0, luma) * 0.35), warm_w * 0.92);
+
+    let ink_t = smoothstep(0.045, 0.62, luma);
+    return mix(ground, line_col, ink_t);
+}
+
 @fragment
 fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
-    let d = sd_rounded_box(in.local_pos, in.half_size, in.corner_radius);
+    let theme_invert = fx.instrument_params.x;
+    let effective_radius = select(in.corner_radius, 0.0, theme_invert < 0.5);
+    let d = sd_rounded_box(in.local_pos, in.half_size, effective_radius);
     let aa = max(fwidth(d), 0.75);
     let uv_norm = in.local_pos / max(in.half_size, vec2<f32>(0.001, 0.001));
     let min_half = max(min(in.half_size.x, in.half_size.y), 0.001);
@@ -1077,7 +1097,6 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     let kind = (in.flags >> 4u) & 0xFu;
     let is_hovered = (in.flags & NODE_FLAG_HOVERED) != 0u;
     let is_selected = (in.flags & NODE_FLAG_SELECTED) != 0u;
-    let theme_invert = fx.instrument_params.x;
 
     var base_rgb = in.color.rgb;
     var base_alpha = in.color.a;
@@ -1086,10 +1105,16 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         let luma = dot(base_rgb, vec3<f32>(0.299, 0.587, 0.114));
         let max_c = max(base_rgb.r, max(base_rgb.g, base_rgb.b));
         let min_c = min(base_rgb.r, min(base_rgb.g, base_rgb.b));
-        let is_dark_ink = 1.0 - smoothstep(0.18, 0.32, luma);
-        let is_light_paper = smoothstep(0.76, 0.88, luma) * (1.0 - smoothstep(0.08, 0.22, max_c - min_c));
-        base_rgb = mix(base_rgb, vec3<f32>(0.92, 0.98, 1.05) * 1.45, is_dark_ink);
-        base_rgb = mix(base_rgb, vec3<f32>(0.045, 0.06, 0.095), is_light_paper);
+        let chroma = max_c - min_c;
+        let is_dark = (1.0 - smoothstep(0.28, 0.42, luma)) * (1.0 - smoothstep(0.25, 0.45, chroma));
+        let is_light_paper = smoothstep(0.72, 0.86, luma) * (1.0 - smoothstep(0.08, 0.22, chroma));
+        let slate_t = clamp(luma / 0.35, 0.0, 1.0);
+        let darkroom_slate = mix(vec3<f32>(0.11, 0.15, 0.21), vec3<f32>(0.24, 0.31, 0.40), slate_t);
+        base_rgb = mix(base_rgb, darkroom_slate, is_dark);
+        base_rgb = mix(base_rgb, vec3<f32>(0.09, 0.12, 0.17), is_light_paper);
+        // Shift deep Paper cobalt (#0044CC) to calibrated darkroom cobalt (#3B82F6)
+        let is_cobalt = smoothstep(0.45, 0.75, base_rgb.b - base_rgb.r) * (1.0 - smoothstep(0.10, 0.25, base_rgb.r));
+        base_rgb = mix(base_rgb, vec3<f32>(0.231, 0.510, 0.965), is_cobalt);
     }
 
     if (kind == NODE_KIND_CA_RULE110) {
@@ -1138,29 +1163,36 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         base_alpha = res.a;
     }
 
+    // Cohesive architectural print plates in Paper mode (warm charcoal ground + #F2EFE9/#D62F00/#0044CC)
+    if (theme_invert < 0.5 && kind != NODE_KIND_STANDARD && kind != NODE_KIND_SDF_PORTAL) {
+        base_rgb = grade_paper_print_plate(base_rgb);
+    }
+
     // Z-space LiDAR shockwave pulse rim flash
     let pulse_origin = fx.pulse_params.x;
     let pulse_radius = fx.pulse_params.y;
     let pulse_intensity = fx.pulse_params.z;
     let pulse_dist = abs(abs(in.world_z_rel - pulse_origin) - pulse_radius);
     let pulse_ring = pulse_intensity * smoothstep(180.0, 0.0, pulse_dist);
-    let pulse_color = select(vec3<f32>(1.0, 0.231, 0.0), vec3<f32>(0.45, 1.35, 1.55), theme_invert > 0.5);
+    let pulse_color = select(vec3<f32>(0.839, 0.184, 0.0), vec3<f32>(0.231, 0.510, 0.965), theme_invert > 0.5);
 
     if (is_hovered) {
-        let hover_tint = select(vec3<f32>(1.0, 0.231, 0.0), vec3<f32>(0.38, 0.85, 1.0), theme_invert > 0.5);
+        let hover_tint = select(vec3<f32>(0.839, 0.184, 0.0), vec3<f32>(0.231, 0.510, 0.965), theme_invert > 0.5);
         base_rgb = mix(base_rgb, hover_tint, 0.14);
         base_alpha = min(base_alpha + 0.08, 1.0);
     }
     if (is_selected) {
-        base_rgb = mix(base_rgb, vec3<f32>(1.0, 0.55, 0.12), 0.20);
+        base_rgb = mix(base_rgb, vec3<f32>(1.0, 0.231, 0.0), 0.20);
         base_alpha = min(base_alpha + 0.12, 1.0);
     }
 
     var shaded_rgb = base_rgb;
     var shaded_alpha = base_alpha;
+    let is_paper_plate = theme_invert < 0.5 && kind != NODE_KIND_STANDARD && kind != NODE_KIND_SDF_PORTAL;
+    let effective_bw = select(in.border_width, max(in.border_width, 2.0), is_paper_plate);
 
-    if (in.border_width > 0.0) {
-        let bw = min(in.border_width, min(in.half_size.x, in.half_size.y));
+    if (effective_bw > 0.0) {
+        let bw = min(effective_bw, min(in.half_size.x, in.half_size.y));
         let border_mask = smoothstep(-bw - aa, -bw + aa, d);
         let base_luma = dot(base_rgb, vec3<f32>(0.299, 0.587, 0.114));
         var border_rgb = select(
@@ -1168,17 +1200,22 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
             base_rgb * 0.24,
             theme_invert <= 0.5 && base_luma > 0.72,
         );
+        if (is_paper_plate) {
+            border_rgb = vec3<f32>(0.067, 0.067, 0.067);
+        } else if (theme_invert > 0.5 && kind == NODE_KIND_STANDARD) {
+            border_rgb = mix(vec3<f32>(0.58, 0.639, 0.722), base_rgb * 1.4, 0.25);
+        }
         if (is_hovered) {
-            let h_col = select(vec3<f32>(1.0, 0.231, 0.0), vec3<f32>(0.42, 0.92, 1.0), theme_invert > 0.5);
-            border_rgb = mix(border_rgb, h_col, 0.72);
+            let h_col = select(vec3<f32>(1.0, 0.231, 0.0), vec3<f32>(0.231, 0.510, 0.965), theme_invert > 0.5);
+            border_rgb = mix(border_rgb, h_col, 0.78);
         }
         if (is_selected) {
-            border_rgb = mix(border_rgb, vec3<f32>(1.0, 0.231, 0.0), 0.82);
+            border_rgb = mix(border_rgb, vec3<f32>(1.0, 0.231, 0.0), 0.85);
         }
         if (pulse_ring > 0.001) {
             border_rgb = mix(border_rgb, pulse_color, clamp(pulse_ring, 0.0, 0.95));
         }
-        let border_alpha = max(base_alpha, 0.92);
+        let border_alpha = max(base_alpha, 0.96);
         shaded_rgb = mix(base_rgb, border_rgb, border_mask);
         shaded_alpha = mix(base_alpha, border_alpha, border_mask);
     } else if (is_hovered || is_selected || pulse_ring > 0.001) {

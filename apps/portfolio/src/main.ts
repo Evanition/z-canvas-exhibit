@@ -348,7 +348,7 @@ async function bootstrap(): Promise<void> {
         shaderKind: bench.shaderKind,
         interactive: true,
         color: bench.color,
-        cornerRadius: 4,
+        cornerRadius: 0,
         borderWidth: 1.5,
         chamberId: 2,
       });
@@ -552,7 +552,7 @@ async function bootstrap(): Promise<void> {
       z: -1750,
       width: 96,
       height: 64,
-      cornerRadius: 2,
+      cornerRadius: 0,
       borderWidth: 1.4,
       shaderKind: 'ca-rule110',
       interactive: false,
@@ -565,7 +565,7 @@ async function bootstrap(): Promise<void> {
       z: -2250,
       width: 96,
       height: 64,
-      cornerRadius: 2,
+      cornerRadius: 0,
       borderWidth: 1.4,
       shaderKind: 'ca-rule110',
       interactive: false,
@@ -654,7 +654,7 @@ async function bootstrap(): Promise<void> {
         shaderKind: bench.shaderKind,
         interactive: true,
         color: bench.color,
-        cornerRadius: 4,
+        cornerRadius: 0,
         borderWidth: 1.5,
         chamberId: 4,
       });
@@ -706,7 +706,7 @@ async function bootstrap(): Promise<void> {
         width: layer.width,
         height: layer.height,
         color: layer.fillColor,
-        cornerRadius: 2,
+        cornerRadius: 0,
         borderWidth: 1.6,
         chamberId: 5,
         interactive: false,
@@ -735,7 +735,7 @@ async function bootstrap(): Promise<void> {
           width: sub.width,
           height: sub.height,
           color: sub.color,
-          cornerRadius: 2,
+          cornerRadius: 0,
           borderWidth: 1.8,
           chamberId: 5,
           interactive: true,
@@ -813,7 +813,7 @@ async function bootstrap(): Promise<void> {
       z: -4399,
       width: 96,
       height: 56,
-      cornerRadius: 2,
+      cornerRadius: 0,
       borderWidth: 1.4,
       shaderKind: 'oscilloscope',
       interactive: false,
@@ -826,7 +826,7 @@ async function bootstrap(): Promise<void> {
       z: -5199,
       width: 96,
       height: 56,
-      cornerRadius: 2,
+      cornerRadius: 0,
       borderWidth: 1.4,
       shaderKind: 'oscilloscope',
       interactive: false,
@@ -918,7 +918,7 @@ async function bootstrap(): Promise<void> {
         shaderKind: bench.shaderKind,
         interactive: true,
         color: bench.color,
-        cornerRadius: 4,
+        cornerRadius: 0,
         borderWidth: 1.5,
         chamberId: 6,
       });
@@ -978,7 +978,7 @@ async function bootstrap(): Promise<void> {
             archiveFloats[base + 8]!,
             archiveFloats[base + 9]!,
           ],
-          cornerRadius: 2,
+          cornerRadius: 0,
           borderWidth: 0.8,
           chamberId: 7,
           interactive: true,
@@ -994,7 +994,7 @@ async function bootstrap(): Promise<void> {
           height: 11,
           rotation: (i % 12) * 0.08,
           color: entry.color,
-          cornerRadius: 2,
+          cornerRadius: 0,
           borderWidth: 0.8,
           chamberId: 7,
           interactive: true,
@@ -1080,7 +1080,7 @@ async function bootstrap(): Promise<void> {
         width: action.width,
         height: action.height,
         color: action.color,
-        cornerRadius: 4,
+        cornerRadius: 0,
         borderWidth: 1.8,
         chamberId: 8,
         interactive: true,
@@ -1141,6 +1141,7 @@ async function bootstrap(): Promise<void> {
     const portalReturnZ = activePortalReturnZ;
     activeOverlayNodeId = null;
     activePortalReturnZ = null;
+    overlayRoot.classList.remove('is-open');
     overlayRoot.innerHTML = '';
     if (flyBackPortal && portalReturnZ !== null) {
       canvas.flyTo({ x: 0, y: 0, z: portalReturnZ }, { duration: reducedMotion ? 0 : 620 });
@@ -1216,6 +1217,7 @@ async function bootstrap(): Promise<void> {
           }>${escapeHtml(payload.linkLabel)}</a>`
         : '';
 
+    overlayRoot.classList.add('is-open');
     overlayRoot.innerHTML = `
       <article class="detail-card is-docked" role="dialog" aria-modal="false" aria-label="${escapeHtml(payload.title)}">
         <div class="detail-header">
@@ -1647,6 +1649,12 @@ async function bootstrap(): Promise<void> {
     const term = terminalByNodeId.get(event.nodeId);
     if (term) {
       triggerTerminalAction(term, event.nodeId);
+    }
+  });
+
+  overlayRoot.addEventListener('click', (event: MouseEvent) => {
+    if (event.target === overlayRoot && overlayRoot.classList.contains('is-open')) {
+      closeOverlay(true);
     }
   });
 

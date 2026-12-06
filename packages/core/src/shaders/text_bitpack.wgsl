@@ -216,9 +216,10 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         let is_dark_ink = 1.0 - smoothstep(0.18, 0.32, luma);
         glyph_rgb = mix(glyph_rgb, vec3<f32>(0.92, 0.98, 1.05) * 1.45, is_dark_ink);
     } else {
+        let luma = dot(glyph_rgb, vec3<f32>(0.299, 0.587, 0.114));
         let max_c = max(glyph_rgb.r, max(glyph_rgb.g, glyph_rgb.b));
         let min_c = min(glyph_rgb.r, min(glyph_rgb.g, glyph_rgb.b));
-        if ((max_c - min_c) < 0.35) {
+        if (luma < 0.78 && (max_c - min_c) < 0.35) {
             glyph_rgb = vec3<f32>(0.067, 0.067, 0.067);
         }
     }

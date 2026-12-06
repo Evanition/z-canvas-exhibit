@@ -163,17 +163,19 @@ export function createHud(
         ${waypointButtonsHtml}
       </nav>
 
-      <div class="hud-hints" aria-hidden="true">
-        Scroll / W·S / ↑·↓: Z · 1–8: Chambers · I: Invert · M: Metric · A: Audio · Space: Ping
-      </div>
-
-      <div class="hud-hover-card" data-testid="hud-hover-telemetry" data-hud-hover>
-        <div class="hud-hover-header">
-          <span data-hover-kicker>NODE TELEMETRY // STANDBY</span>
-          <span data-hover-id>--</span>
+      <div class="hud-bottom-right">
+        <div class="hud-hover-card" data-testid="hud-hover-telemetry" data-hud-hover>
+          <div class="hud-hover-header">
+            <span data-hover-kicker>NODE TELEMETRY // STANDBY</span>
+            <span data-hover-id>--</span>
+          </div>
+          <div class="hud-hover-title" data-hover-title>${standbyHoverTitle}</div>
+          <div class="hud-hover-meta" data-hover-meta>10,080+ interactive nodes indexed across Z = 0 to -9000</div>
         </div>
-        <div class="hud-hover-title" data-hover-title>${standbyHoverTitle}</div>
-        <div class="hud-hover-meta" data-hover-meta>10,080+ interactive nodes indexed across Z = 0 to -9000</div>
+
+        <div class="hud-hints" aria-hidden="true">
+          Scroll / W·S / ↑·↓: Z · 1–8: Chambers · I: Invert · M: Metric · A: Audio · Space: Ping
+        </div>
       </div>
     </div>
   `;

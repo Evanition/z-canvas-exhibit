@@ -128,7 +128,8 @@ fn sd_rounded_box(p: vec2<f32>, b: vec2<f32>, r: f32) -> f32 {
 
 @fragment
 fn fs_mask(in: MaskVsOut) -> @location(0) vec4<f32> {
-    let d = sd_rounded_box(in.local_pos, in.half_size, in.corner_radius);
+    let effective_radius = select(in.corner_radius, 0.0, fx.instrument_params.x < 0.5);
+    let d = sd_rounded_box(in.local_pos, in.half_size, effective_radius);
     let aa = max(fwidth(d), 0.75);
     let outer_mask = 1.0 - smoothstep(-aa, aa * 0.25, d);
     if (outer_mask < 0.02) {
