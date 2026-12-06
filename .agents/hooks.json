@@ -1,0 +1,16 @@
+{
+  "z-canvas-test-hook": {
+    "PostToolUse": [
+      {
+        "matcher": "edit_file|write_file",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ../scripts/pipeline.mjs --pre-commit --hook-json",
+            "timeout": 30
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -14,10 +14,33 @@ All build, lint, WASM compilation, and WebGPU test stages run through `scripts/p
 | Command | When to Use | What It Does |
 | :--- | :--- | :--- |
 | `npm run wgsl:lint` | Immediately after editing `.wgsl`, `types.rs`, or `protocol.ts` | Checks WGSL reserved keywords, balanced `{}` braces, `@group(0)` bindings, and `NODE_KIND_*` / `OP_*` constant parity between Rust and TS |
-| `npm run pipeline:fast` | Default during iterative TS / shader / portfolio work | Runs lint -> `cargo test` -> skips `wasm-pack` if `.wasm` is newer than `packages/core/src` -> SDK build/test -> portfolio build -> perf -> E2E |
-| `npm run pipeline` | Full clean verification after Rust/WGSL changes | Runs all 7 stages including `wasm-pack build packages/core --target web --release --out-dir ../sdk/src/wasm` |
-| `node scripts/pipeline.mjs --only-lint` | Pre-flight check only | Runs `scripts/wgsl-lint.mjs` |
-| `node scripts/pipeline.mjs --skip-e2e --skip-perf` | Fast compile + unit check without headless Chromium | Runs lint, `cargo test`, `wasm-pack`, SDK build/test, and portfolio Vite build |
+| `npm run pipeline:pre-commit` | Fast pre-commit / post-edit gate | Runs ONLY `wgsl_lint`, `rust_test`, and `sdk_test` using the SHA-256 stage cache (0.00s per unchanged stage) |
+| `npm run pipeline:fast` | Default during iterative TS / shader / portfolio work | Runs cached stages -> skips `wasm_build` if `.wasm` is newer than `packages/core/src` -> SDK build/test -> portfolio build -> perf -> E2E |
+| `npm run pipeline` | Full verification (SHA-256 cached per stage) | Runs all 8 stages (`wgsl_lint`, `rust_test`, `wasm_build`, `sdk_build`, `sdk_test`, `portfolio_build`, `perf_test`, `e2e_test`), skipping unchanged passing stages as `CACHED` |
+| `npm run pipeline:force` | Cold rebuild/retest ignoring cache | Equivalent to `node scripts/pipeline.mjs --force` (`--no-cache` alias also supported) |
+| `node scripts/pipeline.mjs --only-lint` | Pre-flight check only | Runs `wgsl_lint` |
+| `node scripts/pipeline.mjs --skip-e2e --skip-perf` | Compile + unit check without headless Chromium | Skips `perf_test` and `e2e_test` |
+
+## SHA-256 Per-Stage Caching
+
+`scripts/pipeline.mjs` hashes each stage's exact inputs and checks required outputs against `.cache/pipeline-state.json` (git-ignored):
+- `wgsl_lint`: `packages/core/src/shaders/*.wgsl`, `packages/core/src/types.rs`, `packages/sdk/src/protocol.ts`
+- `rust_test`: `packages/core/Cargo.toml`, `packages/core/src/**`
+- `wasm_build`: `packages/core/Cargo.toml`, `packages/core/src/**` -> `packages/sdk/src/wasm/z_canvas_core_bg.wasm`
+- `sdk_build`: `packages/sdk/package.json`, `packages/sdk/tsconfig.json`, `packages/sdk/src/**` -> `packages/sdk/dist/index.js`
+- `sdk_test`: `packages/sdk/package.json`, `packages/sdk/src/**`
+- `portfolio_build`: `apps/portfolio/{package.json,tsconfig.json,vite.config.ts,index.html,src/**,scripts/**,public/**}` + `packages/sdk/dist/**` + `packages/sdk/src/wasm/z_canvas_core_bg.wasm` -> `apps/portfolio/dist/index.html`
+- `perf_test`: `tests/perf/**` + `packages/sdk/dist/**` + `packages/sdk/src/wasm/z_canvas_core_bg.wasm`
+- `e2e_test`: `tests/e2e/**` + `apps/portfolio/dist/**`
+
+If a stage's SHA-256 matches and its outputs exist (and `--force` / `--no-cache` is not passed), it reports `CACHED` in `0.00s`.
+
+## Git & Antigravity Lifecycle Hooks
+
+- **Git hooks (`.githooks/`):** Configured via `git config core.hooksPath .githooks` (also wired in `npm run prepare`):
+  - `.githooks/pre-commit`: runs `node scripts/pipeline.mjs --pre-commit`
+  - `.githooks/pre-push`: runs `node scripts/pipeline.mjs`
+- **Antigravity lifecycle hook (`.agents/hooks.json`):** `z-canvas-test-hook` runs on `PostToolUse` (`edit_file|write_file`) with `node ../scripts/pipeline.mjs --pre-commit --hook-json` (`timeout: 30`), returning `{}` JSON on stdout while routing pipeline logs to stderr.
 
 ## WGSL Reserved-Keyword Pre-Flight Rules
 

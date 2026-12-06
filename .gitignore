@@ -1,5 +1,6 @@
 node_modules/
 target/
+.cache/
 packages/sdk/dist/
 apps/portfolio/dist/
 *.log

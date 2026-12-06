@@ -20,6 +20,9 @@
     "test": "cargo test --workspace && npm --workspace=tests run test --if-present",
     "wgsl:lint": "node scripts/wgsl-lint.mjs",
     "pipeline": "node scripts/pipeline.mjs",
-    "pipeline:fast": "node scripts/pipeline.mjs --fast"
+    "pipeline:fast": "node scripts/pipeline.mjs --fast",
+    "pipeline:pre-commit": "node scripts/pipeline.mjs --pre-commit",
+    "pipeline:force": "node scripts/pipeline.mjs --force",
+    "prepare": "git config core.hooksPath .githooks"
   }
 }
