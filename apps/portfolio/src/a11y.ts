@@ -19,6 +19,7 @@ export interface A11yCallbacks {
   onInspectProject: (project: ProjectNodeSpec) => void;
   onInspectArchiveIndex: (index: number) => void;
   onTriggerTerminalAction: (action: TerminalActionSpec) => void;
+  onToggleScope?: () => void;
 }
 
 function escapeHtml(text: string): string {
@@ -144,6 +145,7 @@ export function mountA11yMirror(container: HTMLElement, callbacks: A11yCallbacks
         <h2>${escapeHtml(wpTerminal.title)}</h2>
         <p>Direct contact: ${escapeHtml(PROFILE.emailPrimary)} / ${escapeHtml(PROFILE.emailPenn)}</p>
         <ul>${terminalHtml}</ul>
+        <button type="button" data-a11y-scope>Launch XY Vector Oscilloscope [O]</button>
       </section>
     </div>
   `;
@@ -191,6 +193,12 @@ export function mountA11yMirror(container: HTMLElement, callbacks: A11yCallbacks
       const id = termBtn.dataset.a11yTerminal;
       const found = TERMINAL_ACTIONS.find((t) => t.id === id);
       if (found) callbacks.onTriggerTerminalAction(found);
+      return;
+    }
+
+    const scopeBtn = target.closest<HTMLButtonElement>('[data-a11y-scope]');
+    if (scopeBtn) {
+      callbacks.onToggleScope?.();
     }
   });
 }

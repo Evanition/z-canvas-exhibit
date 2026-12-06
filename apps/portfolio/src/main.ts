@@ -7,7 +7,8 @@ import {
   type NodePointerEvent,
   type ThemeMode,
 } from '@z-canvas/sdk';
-import { createSpatialAudioController } from './audio.js';
+import { createSpatialAudioController, type ScopeMode } from './audio.js';
+import { createOscilloscopeOverlay } from './oscilloscope.js';
 import {
   createReducedMotionStage,
   mountA11yMirror,
@@ -132,11 +133,12 @@ async function bootstrap(): Promise<void> {
   const canvasEl = document.getElementById('exhibit-canvas') as HTMLCanvasElement | null;
   const hudRoot = document.getElementById('hud-root');
   const overlayRoot = document.getElementById('overlay-root');
+  const scopeRoot = document.getElementById('scope-root');
   const rmStageRoot = document.getElementById('reduced-motion-stage');
   const fallbackRoot = document.getElementById('fallback-root');
   const a11yRoot = document.getElementById('a11y-root');
 
-  if (!canvasEl || !hudRoot || !overlayRoot || !rmStageRoot || !fallbackRoot || !a11yRoot) {
+  if (!canvasEl || !hudRoot || !overlayRoot || !scopeRoot || !rmStageRoot || !fallbackRoot || !a11yRoot) {
     throw new Error('Missing required portfolio DOM mount points.');
   }
 
@@ -965,6 +967,55 @@ async function bootstrap(): Promise<void> {
   let orbitDragDistance = 0;
   let suppressNextNodeClick = false;
   let cycleCount = 1;
+  let lastHoveredNodeId: number | null = null;
+  let scopeMode: ScopeMode = 'lissajous';
+  let scopeOpen = false;
+  let scopeToggling = false;
+
+  const closeScopeMode = async (): Promise<void> => {
+    if (!scopeOpen) return;
+    scopeOpen = false;
+    scopeOverlay.close();
+    hudRef?.setScopeEnabled(false);
+    await audio.setScopeActive(false);
+  };
+
+  const scopeOverlay = createOscilloscopeOverlay(scopeRoot, {
+    onExit() {
+      void closeScopeMode();
+    },
+    onModeChange(nextMode) {
+      scopeMode = nextMode;
+      audio.setScopeMode(nextMode);
+    },
+    onPointerMove(nx, ny) {
+      audio.setScopePointer(nx, ny);
+    },
+    readSamples(leftOut, rightOut) {
+      return audio.readScopeSamples(leftOut, rightOut);
+    },
+  });
+
+  const toggleScopeMode = async (): Promise<void> => {
+    if (scopeToggling) return;
+    scopeToggling = true;
+    try {
+      if (scopeOpen) {
+        await closeScopeMode();
+        return;
+      }
+      if (activeOverlayNodeId !== null || overlayRoot.innerHTML !== '') {
+        closeOverlay(false, false);
+      }
+      hudRef?.setDrawerOpen(false);
+      scopeOpen = true;
+      hudRef?.setScopeEnabled(true);
+      await audio.setScopeActive(true, scopeMode);
+      await scopeOverlay.open(scopeMode);
+    } finally {
+      scopeToggling = false;
+    }
+  };
 
   const clearOverlayTimers = (): void => {
     for (const t of overlayAnchorTimers) {
@@ -1061,6 +1112,11 @@ async function bootstrap(): Promise<void> {
           }>${escapeHtml(payload.linkLabel)}</a>`
         : '';
 
+    const terminalScopeHtml =
+      payload.kicker.startsWith('CHAMBER 05 // TERMINAL')
+        ? `<button type="button" class="detail-link" data-terminal-scope>Launch XY Oscilloscope [O]</button>`
+        : '';
+
     const inspectable = Boolean(payload.inspectable3d);
     isInspecting3D = inspectable;
     orbitYaw = 0;
@@ -1107,6 +1163,7 @@ async function bootstrap(): Promise<void> {
         <pre class="detail-code"><code>${escapeHtml(payload.codeSnippet)}</code></pre>
         <div class="detail-actions">
           ${linkHtml}
+          ${terminalScopeHtml}
           <span class="detail-coords">${escapeHtml(payload.coordsText)}</span>
         </div>
       </article>
@@ -1140,6 +1197,13 @@ async function bootstrap(): Promise<void> {
           closeOverlay(false, false);
           jumpToChamber(wp.z);
         }
+      });
+    }
+
+    const terminalScopeBtn = overlayRoot.querySelector<HTMLButtonElement>('[data-terminal-scope]');
+    if (terminalScopeBtn) {
+      terminalScopeBtn.addEventListener('click', () => {
+        void toggleScopeMode();
       });
     }
 
@@ -1199,6 +1263,9 @@ async function bootstrap(): Promise<void> {
     if (updateHash) {
       syncHashForChamber(wp.id);
     }
+    if (Math.abs(z - latestCameraZ) > 400) {
+      audio.triggerWarpFlyBy(z < latestCameraZ ? -1 : 1, 0.55);
+    }
     canvas.flyTo({ x: 0, y: 0, z }, { duration: reducedMotion || instant ? 0 : 850 });
     hud.setActiveChamberByZ(z);
     rmStage.showChamber(z);
@@ -1240,6 +1307,7 @@ async function bootstrap(): Promise<void> {
     hud.setHoverInfo(null);
     syncHashForChamber('monolith');
     triggerSonarPulse();
+    audio.triggerWarpFlyBy(1, 0.72);
     canvas.flyTo({ x: 0, y: 0, z: 0 }, { duration: reducedMotion ? 0 : 1400 });
     hud.setActiveChamberByZ(0);
     rmStage.showChamber(0);
@@ -1282,6 +1350,9 @@ async function bootstrap(): Promise<void> {
       onToggleTheme() {
         toggleThemeMode();
       },
+      onToggleScope() {
+        void toggleScopeMode();
+      },
     },
     {
       initialVortexEnabled: vortexEnabled,
@@ -1321,6 +1392,7 @@ async function bootstrap(): Promise<void> {
   const inspectProject = (proj: ProjectNodeSpec, nodeId?: number): void => {
     const resolvedId = nodeId ?? nodeIdByProjectId.get(proj.id) ?? null;
     // Dolly toward the Hardware Stencil-Buffer Portal aperture
+    audio.triggerWarpFlyBy(-1, 0.36);
     canvas.flyTo(
       { x: proj.x, y: proj.y, z: proj.z + 110 },
       { duration: reducedMotion ? 0 : 680 }
@@ -1403,6 +1475,9 @@ async function bootstrap(): Promise<void> {
     onTriggerTerminalAction(action) {
       triggerTerminalAction(action);
     },
+    onToggleScope() {
+      void toggleScopeMode();
+    },
   });
 
   const describeHover = (event: NodePointerEvent): HoverTelemetry | null => {
@@ -1478,6 +1553,17 @@ async function bootstrap(): Promise<void> {
         canvas.setFocusIsolation(event.z, 0.52);
       } else {
         canvas.setFocusIsolation(null, 0);
+      }
+    }
+    if (event.nodeId !== lastHoveredNodeId) {
+      lastHoveredNodeId = event.nodeId;
+      if (event.nodeId !== null) {
+        const hoveredProj = projectByNodeId.get(event.nodeId);
+        if (hoveredProj) {
+          const tierIdx = hoveredProj.z > -4100 ? 0 : hoveredProj.z > -4500 ? 1 : 2;
+          const pan = Math.max(-0.85, Math.min(0.85, hoveredProj.x / 220));
+          audio.pluckWire(tierIdx, pan);
+        }
       }
     }
   });
@@ -1569,11 +1655,23 @@ async function bootstrap(): Promise<void> {
     }
 
     if (event.key === 'Escape') {
+      if (scopeOpen) {
+        void closeScopeMode();
+        return;
+      }
       if (activeOverlayNodeId !== null || overlayRoot.innerHTML !== '') {
         closeOverlay(true);
       }
       return;
     }
+
+    if (event.key.toLowerCase() === 'o') {
+      event.preventDefault();
+      void toggleScopeMode();
+      return;
+    }
+
+    if (scopeOpen) return;
 
     if (event.key >= '1' && event.key <= '5') {
       const targetChamber = Number(event.key);

@@ -250,6 +250,10 @@ body {
   gap: 5px;
 }
 
+[data-fx-scope] {
+  grid-column: 1 / -1;
+}
+
 .hud-toggle-btn {
   appearance: none;
   display: inline-flex;
@@ -896,6 +900,126 @@ button:focus-visible {
   margin-top: 12px;
 }
 
+/* ===========================
+   Standalone XY Vector Oscilloscope Overlay
+   =========================== */
+.scope-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 18px;
+  background: rgba(4, 8, 7, 0.90);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+
+.scope-layer[hidden] {
+  display: none;
+}
+
+.scope-frame {
+  width: min(760px, 100%);
+  height: min(680px, 100%);
+  display: flex;
+  flex-direction: column;
+  background: #030A08;
+  border: 1px solid rgba(46, 255, 178, 0.35);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.65);
+}
+
+.scope-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  border-bottom: 1px solid rgba(46, 255, 178, 0.2);
+  background: rgba(6, 16, 13, 0.95);
+}
+
+.scope-brand {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.scope-kicker {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  color: #2EFFB2;
+}
+
+.scope-backend {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: #94A3B8;
+}
+
+.scope-modes {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.scope-btn {
+  appearance: none;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid rgba(46, 255, 178, 0.28);
+  background: transparent;
+  color: #CBD5E1;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  border-radius: 0;
+  cursor: pointer;
+}
+
+.scope-btn:hover {
+  border-color: #2EFFB2;
+  color: #FFFFFF;
+}
+
+.scope-btn.is-active {
+  background: rgba(46, 255, 178, 0.16);
+  border-color: #2EFFB2;
+  color: #2EFFB2;
+}
+
+.scope-exit-btn {
+  border-color: rgba(255, 59, 0, 0.65);
+  color: #FF8A66;
+}
+
+.scope-exit-btn:hover {
+  border-color: #FF3B00;
+  color: #FFFFFF;
+}
+
+.oscilloscope-canvas {
+  flex: 1;
+  width: 100%;
+  min-height: 240px;
+  display: block;
+  cursor: crosshair;
+  background: #030A08;
+}
+
+.scope-footer {
+  padding: 7px 14px;
+  border-top: 1px solid rgba(46, 255, 178, 0.18);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: #94A3B8;
+  text-align: center;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -920,7 +1044,8 @@ button:focus-visible {
   .hud-toggle-btn,
   .waypoint-btn,
   .detail-close-btn,
-  .detail-orbit-reset-btn {
+  .detail-orbit-reset-btn,
+  .scope-btn {
     min-height: 40px;
   }
 

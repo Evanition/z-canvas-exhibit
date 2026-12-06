@@ -18,6 +18,7 @@ export interface HudCallbacks {
   onCycleMetric: () => void;
   onToggleAudio: () => void;
   onToggleTheme: () => void;
+  onToggleScope?: () => void;
 }
 
 export interface HudOptions {
@@ -37,6 +38,7 @@ export interface HudController {
   setMetricMode: (mode: MetricMode) => void;
   setAudioEnabled: (enabled: boolean) => void;
   setThemeMode: (mode: ThemeMode) => void;
+  setScopeEnabled: (enabled: boolean) => void;
   setCycleCount: (cycle: number) => void;
   setDrawerOpen: (open: boolean) => void;
   toggleDrawer: () => boolean;
@@ -194,6 +196,14 @@ export function createHud(
               data-fx-pulse
               title="Emit Z-Space LiDAR Sonar Pulse (Space)"
             >Sonar Ping</button>
+            <button
+              type="button"
+              class="hud-toggle-btn hud-action-btn"
+              data-testid="scope-toggle"
+              data-fx-scope
+              aria-pressed="false"
+              title="Toggle Standalone XY Vector Oscilloscope (O)"
+            >Scope [O]</button>
           </div>
 
           <div class="hud-hover-card" data-testid="hud-hover-telemetry" data-hud-hover>
@@ -206,7 +216,7 @@ export function createHud(
           </div>
 
           <div class="hud-drawer-hints" aria-hidden="true">
-            Scroll / W·S: Z · 1–5: Chambers · H or /: Inspector · I: Invert · M: Metric · A: Audio · Space: Ping
+            Scroll / W·S: Z · 1–5: Chambers · H or /: Inspector · O: Scope · I: Invert · M: Metric · A: Audio · Space: Ping
           </div>
         </aside>
       </div>
@@ -266,6 +276,7 @@ export function createHud(
   const audioBtn = container.querySelector<HTMLButtonElement>('[data-fx-audio]')!;
   const themeBtn = container.querySelector<HTMLButtonElement>('[data-fx-theme]')!;
   const pulseBtn = container.querySelector<HTMLButtonElement>('[data-fx-pulse]')!;
+  const scopeBtn = container.querySelector<HTMLButtonElement>('[data-fx-scope]')!;
   const hoverKickerEl = container.querySelector<HTMLElement>('[data-hover-kicker]')!;
   const hoverIdEl = container.querySelector<HTMLElement>('[data-hover-id]')!;
   const hoverTitleEl = container.querySelector<HTMLElement>('[data-hover-title]')!;
@@ -378,6 +389,10 @@ export function createHud(
     themeBtn.setAttribute('aria-pressed', String(mode === 'phosphor'));
   };
 
+  const syncScopeButton = (enabled: boolean): void => {
+    scopeBtn.setAttribute('aria-pressed', String(enabled));
+  };
+
   const flashPulseIndicator = (): void => {
     pulseBtn.classList.add('is-pulsing');
     if (pulseFlashTimer !== null) window.clearTimeout(pulseFlashTimer);
@@ -413,6 +428,10 @@ export function createHud(
   pulseBtn.addEventListener('click', () => {
     flashPulseIndicator();
     callbacks.onTriggerPulse();
+  });
+
+  scopeBtn.addEventListener('click', () => {
+    callbacks.onToggleScope?.();
   });
 
   const setActiveChamberByZ = (z: number): void => {
@@ -477,6 +496,7 @@ export function createHud(
     setMetricMode: syncMetricButton,
     setAudioEnabled: syncAudioButton,
     setThemeMode: syncThemeButton,
+    setScopeEnabled: syncScopeButton,
     setCycleCount(cycle: number): void {
       const padded = String(Math.max(1, Math.floor(cycle))).padStart(2, '0');
       cycleEl.textContent = `CYCLE ${padded}`;

@@ -482,9 +482,33 @@ async function main() {
     }
     console.log('[e2e] Theme Invert [I] toggle verified: paper -> phosphor -> paper');
 
-    // Close Inspector drawer cleanly before keyboard tests & capture Phosphor Idle at Z = 0
-    await drawerToggle.click();
-    await drawerPanel.waitFor({ state: 'hidden', timeout: 3000 });
+    // Standalone WebGPU XY Oscilloscope Mode: Scope [O] -> LISSAJOUS -> LORENZ -> THOMAS -> Esc
+    const scopeBtn = page.locator('[data-testid="scope-toggle"]');
+    await scopeBtn.click();
+    const scopeCanvas = page.locator('#oscilloscope-canvas');
+    await scopeCanvas.waitFor({ state: 'visible', timeout: 5000 });
+    await page.waitForTimeout(350);
+    const scopeBackend = (await page.locator('[data-scope-backend]').textContent())?.trim() ?? '';
+    await page.locator('[data-scope-mode="lorenz"]').click();
+    await page.waitForTimeout(350);
+    await page.locator('[data-scope-mode="thomas"]').click();
+    await page.waitForTimeout(450);
+    const scopeShot = path.join(SCREENSHOT_DIR, 'oscilloscope.png');
+    await page.screenshot({ path: scopeShot });
+    console.log(`[e2e] Captured ${scopeShot} (backend="${scopeBackend}")`);
+    await page.keyboard.press('Escape');
+    await scopeCanvas.waitFor({ state: 'detached', timeout: 3000 });
+    const audioRestoredAfterScope = await audioBtn.getAttribute('aria-pressed');
+    if (audioRestoredAfterScope !== 'false') {
+      throw new Error(`Expected Audio state restored to false after exiting Scope, got "${audioRestoredAfterScope}"`);
+    }
+    console.log('[e2e] XY Oscilloscope Mode verified: LISSAJOUS -> LORENZ -> THOMAS -> Esc (Audio restored)');
+
+    // Ensure Inspector drawer is closed cleanly before keyboard tests & capture Phosphor Idle at Z = 0
+    if (await drawerPanel.isVisible()) {
+      await drawerToggle.click();
+      await drawerPanel.waitFor({ state: 'hidden', timeout: 3000 });
+    }
     console.log('[e2e] Inspector drawer closed cleanly');
     await page.evaluate(() => {
       if (document.activeElement instanceof HTMLElement) {
