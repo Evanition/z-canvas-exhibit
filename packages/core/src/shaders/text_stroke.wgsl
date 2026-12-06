@@ -35,7 +35,7 @@ fn apply_thurston_metric(world_pos: vec3<f32>) -> vec3<f32> {
     let dy = world_pos.y - camera.camera_pos.y;
 
     if (metric_mode < 1.5) {
-        let kd = clamp(depth * 0.00048, 0.0, 1.8);
+        let kd = clamp(depth * 0.00105, 0.0, 2.3);
         let radial_scale = select(1.0, sinh(kd) / kd, kd > 0.001);
         return vec3<f32>(
             camera.camera_pos.x + dx * radial_scale,
@@ -44,11 +44,11 @@ fn apply_thurston_metric(world_pos: vec3<f32>) -> vec3<f32> {
         );
     }
 
-    let twist = depth * 0.00045;
+    let twist = depth * 0.00125;
     let c = cos(twist);
     let s = sin(twist);
     let rx = dx * c - dy * s;
-    let ry = dx * s + dy * c + clamp(dx * depth * 0.00012, -220.0, 220.0);
+    let ry = dx * s + dy * c + clamp(dx * depth * 0.00032, -320.0, 320.0);
     return vec3<f32>(
         camera.camera_pos.x + rx,
         camera.camera_pos.y + ry,
@@ -65,6 +65,7 @@ struct VsOut {
     @location(4) view_dist: f32,
     @location(5) color: vec4<f32>,
     @location(6) @interpolate(flat) bend_px: f32,
+    @location(7) @interpolate(flat) focal_dist_z: f32,
 };
 
 @vertex
@@ -143,6 +144,7 @@ fn vs_main(
         out.view_dist = 0.0;
         out.color = vec4<f32>(0.0);
         out.bend_px = 0.0;
+        out.focal_dist_z = 0.0;
         return out;
     }
 
@@ -168,7 +170,7 @@ fn vs_main(
 
     let avg_w = 0.5 * (clip0.w + clip1.w);
     let px_per_world = 0.5 * viewport.y * camera.view_proj[1][1] / max(avg_w, 1.0);
-    let half_width_px = max(0.5 * stroke.end_thickness.w * px_per_world, 0.65);
+    let half_width_px = max(0.5 * stroke.end_thickness.w * px_per_world, 1.25);
     let aa_pad = 1.25;
     let cap_pad = half_width_px + aa_pad;
 
@@ -220,6 +222,7 @@ fn vs_main(
     out.view_dist = base_clip.w;
     out.color = vec4<f32>(stroke_rgb, clamp(stroke.color.a + pulse_wave * 0.3, 0.0, 1.0));
     out.bend_px = bend_px;
+    out.focal_dist_z = abs(camera.camera_pos.z - focal_z);
     return out;
 }
 
@@ -255,7 +258,7 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     let bayer = (f32(b_idx) + 0.5) / 64.0;
     let ign = fract(52.9829189 * fract(dot(floor(in.clip_pos.xy), vec2<f32>(0.06711056, 0.00583715))));
     let dither = mix(bayer, ign, 0.35);
-    if (depth_vis < dither) {
+    if (in.focal_dist_z >= 520.0 && depth_vis < dither) {
         discard;
     }
 

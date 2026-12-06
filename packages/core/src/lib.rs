@@ -952,7 +952,7 @@ mod tests {
         assert_eq!(u.instrument_params[0], 1.0);
         assert_eq!(u.instrument_params[1], 1.0);
         assert_eq!(u.instrument_params[2], 1.0);
-        assert!((u.instrument_params[3] - 38.0_f32.to_radians()).abs() < 1e-5);
+        assert!((u.instrument_params[3] - 46.0_f32.to_radians()).abs() < 1e-5);
 
         // OP_ADD_PROCEDURAL: 0=Lorenz..2=Hilbert, 3=Cylindrical..5=Spherical, 6=24cell..8=Clifford, 9=Hat
         for kind in 0u32..10u32 {

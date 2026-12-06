@@ -9,21 +9,21 @@ pub const ORIGIN_SHIFT_THRESHOLD: f64 = 50_000.0;
 pub const EYE_FOCAL_OFFSET: f64 = 600.0;
 
 /// Default vertical field of view in degrees (resting Vertigo Optics baseline).
-pub const DEFAULT_FOV_Y_DEG: f32 = 38.0;
+pub const DEFAULT_FOV_Y_DEG: f32 = 46.0;
+
+/// Minimum guaranteed world half-width at focal distance `600.0` across desktop and portrait viewports.
+pub const SAFE_HALF_WIDTH: f32 = 310.0;
 
 /// Chamber focal-plane depths for magnetic detent capture & Vernier gauge ticks.
 pub const CHAMBER_DETENTS: [f64; 8] = [
     0.0, -1050.0, -2000.0, -3100.0, -4200.0, -5900.0, -6800.0, -8800.0,
 ];
 
-/// Lower Z bound for seamless infinite Z-axis Droste loop wrap.
-pub const Z_LOOP_MIN: f64 = -9_800.0;
+/// Lower Z bound for user free-scroll clamping.
+pub const Z_SCROLL_MIN: f64 = -8_950.0;
 
-/// Upper Z bound for seamless infinite Z-axis Droste loop wrap.
-pub const Z_LOOP_MAX: f64 = 800.0;
-
-/// Total span of the seamless Z-axis Droste loop (`Z_LOOP_MAX - Z_LOOP_MIN`).
-pub const Z_LOOP_SPAN: f64 = Z_LOOP_MAX - Z_LOOP_MIN;
+/// Upper Z bound for user free-scroll clamping.
+pub const Z_SCROLL_MAX: f64 = 0.0;
 
 #[derive(Clone, Debug)]
 struct FlightState {
@@ -119,23 +119,25 @@ impl Camera {
     }
 
     /// Apply wheel / touch delta into Z travel (positive `delta_y` travels deeper into `-Z`).
+    /// Incoming wheel deltas are capped to `[-450.0, 450.0]` and clamped to `[Z_SCROLL_MIN, Z_SCROLL_MAX]`.
     pub fn apply_wheel(&mut self, delta_x: f32, delta_y: f32, delta_z: f32, ctrl_or_meta: f32) {
         self.flight = None;
         self.free_scroll_active = true;
         let boost = if ctrl_or_meta > 0.5 { 2.5 } else { 1.0 };
-        let dz = ((delta_y as f64) + (delta_z as f64)) * 2.2 * boost;
-        let dx = (delta_x as f64) * 0.45;
-        self.target_z -= dz;
+        let dy = delta_y.clamp(-450.0, 450.0) as f64;
+        let dz_in = delta_z.clamp(-450.0, 450.0) as f64;
+        let dz = (dy + dz_in) * 2.2 * boost;
+        let dx = (delta_x.clamp(-450.0, 450.0) as f64) * 0.45;
+        self.target_z = (self.target_z - dz).clamp(Z_SCROLL_MIN, Z_SCROLL_MAX);
         self.target_x += dx;
 
         if self.reduced_motion {
             self.x = self.target_x;
             self.y = self.target_y;
-            self.z = self.target_z;
+            self.z = self.target_z.clamp(Z_SCROLL_MIN, Z_SCROLL_MAX);
             self.vel_x = 0.0;
             self.vel_y = 0.0;
             self.vel_z = 0.0;
-            self.wrap_droste_loop();
         }
     }
 
@@ -147,16 +149,15 @@ impl Camera {
         let boost = if (mod_bits & 1) != 0 { 2.5 } else { 1.0 };
         self.target_x += (dx as f64) * 120.0 * boost;
         self.target_y += (dy as f64) * 120.0 * boost;
-        self.target_z += (dz as f64) * 240.0 * boost;
+        self.target_z = (self.target_z + (dz as f64) * 240.0 * boost).clamp(Z_SCROLL_MIN, Z_SCROLL_MAX);
 
         if self.reduced_motion {
             self.x = self.target_x;
             self.y = self.target_y;
-            self.z = self.target_z;
+            self.z = self.target_z.clamp(Z_SCROLL_MIN, Z_SCROLL_MAX);
             self.vel_x = 0.0;
             self.vel_y = 0.0;
             self.vel_z = 0.0;
-            self.wrap_droste_loop();
         }
     }
 
@@ -279,19 +280,19 @@ impl Camera {
             self.parallax_y += (self.parallax_target_y - self.parallax_y) * p_lerp;
         }
 
-        // Dynamic Vertigo Optics FOV: 38 deg at rest, widening smoothly up to 68 deg at high speed
+        // Dynamic Vertigo Optics FOV: 46 deg at rest, widening smoothly up to 68 deg at high speed
         let base_fov = DEFAULT_FOV_Y_DEG.to_radians();
         if self.reduced_motion {
             self.current_fov_rad = base_fov;
         } else {
             let speed_t = (self.vel_z.abs() as f32 / 2200.0).clamp(0.0, 1.0);
-            let target_fov = (DEFAULT_FOV_Y_DEG + 30.0 * speed_t * speed_t).to_radians();
+            let target_fov = (DEFAULT_FOV_Y_DEG + 22.0 * speed_t * speed_t).to_radians();
             self.current_fov_rad += (target_fov - self.current_fov_rad) * ((dt as f32) * 6.0).min(1.0);
         }
         self.fov_y_rad = self.current_fov_rad;
 
         if self.free_scroll_active && self.flight.is_none() {
-            self.wrap_droste_loop();
+            self.clamp_free_scroll_bounds();
         }
 
         self.check_origin_shift()
@@ -315,15 +316,28 @@ impl Camera {
     }
 
     #[inline]
-    fn wrap_droste_loop(&mut self) {
-        while self.z < Z_LOOP_MIN {
-            self.z += Z_LOOP_SPAN;
-            self.target_z += Z_LOOP_SPAN;
+    fn clamp_free_scroll_bounds(&mut self) {
+        self.target_z = self.target_z.clamp(Z_SCROLL_MIN, Z_SCROLL_MAX);
+        if self.z >= Z_SCROLL_MAX {
+            self.z = Z_SCROLL_MAX;
+            if self.vel_z > 0.0 {
+                self.vel_z = 0.0;
+            }
+        } else if self.z <= Z_SCROLL_MIN {
+            self.z = Z_SCROLL_MIN;
+            if self.vel_z < 0.0 {
+                self.vel_z = 0.0;
+            }
         }
-        while self.z > Z_LOOP_MAX {
-            self.z -= Z_LOOP_SPAN;
-            self.target_z -= Z_LOOP_SPAN;
-        }
+    }
+
+    /// Aspect-aware effective vertical FOV guaranteeing at least `SAFE_HALF_WIDTH` horizontal
+    /// clearance at focal distance `EYE_FOCAL_OFFSET = 600.0` on desktop and portrait mobile.
+    #[inline]
+    pub fn effective_fov_rad(&self, aspect: f32) -> f32 {
+        let min_tan_v = (SAFE_HALF_WIDTH / (EYE_FOCAL_OFFSET as f32 * aspect.max(0.35))).min(2.2);
+        let tan_v = (self.current_fov_rad * 0.5).tan().max(min_tan_v);
+        2.0 * tan_v.atan()
     }
 
     /// Re-center `origin_shift` when `|camera_z - origin_shift| > 50_000.0`.
@@ -364,7 +378,8 @@ impl Camera {
         let w = width.max(1) as f32;
         let h = height.max(1) as f32;
         let aspect = w / h;
-        let f_len = 1.0 / (self.current_fov_rad * 0.5).tan();
+        let fov = self.effective_fov_rad(aspect);
+        let f_len = 1.0 / (fov * 0.5).tan();
         let sx = f_len / aspect;
         let sy = f_len;
 
@@ -444,24 +459,40 @@ mod tests {
     }
 
     #[test]
-    fn droste_loop_wraps_seamlessly_across_z_bounds() {
+    fn scroll_clamps_strictly_and_caps_extreme_wheel_spikes() {
         let mut cam = Camera::new(0.1, 50000.0, false);
-        // Scroll inward past Z_LOOP_MIN (-9800.0)
-        cam.apply_wheel(0.0, 4600.0, 0.0, 0.0); // target_z = -10120.0
-        for _ in 0..180 {
-            cam.update(1.0 / 60.0);
-        }
-        assert!(cam.z >= Z_LOOP_MIN && cam.z <= Z_LOOP_MAX);
-        // Wrapped from ~-10120 + 10600 = +480
-        assert!((cam.z - 480.0).abs() < 2.0);
 
-        // Scroll outward past Z_LOOP_MAX (+800.0)
-        cam.apply_wheel(0.0, -400.0, 0.0, 0.0); // +880 -> +1360 -> wraps by -10600 -> -9240
-        for _ in 0..180 {
+        // Extreme upward wheel spike at Z = 0 must clamp strictly at Z = 0.0 with vel_z == 0.0
+        cam.apply_wheel(0.0, -15_000.0, 0.0, 0.0);
+        for _ in 0..60 {
             cam.update(1.0 / 60.0);
         }
-        assert!(cam.z >= Z_LOOP_MIN && cam.z <= Z_LOOP_MAX);
-        assert!((cam.z - (-9240.0)).abs() < 2.0);
+        assert_eq!(cam.z, 0.0);
+        assert_eq!(cam.target_z, 0.0);
+        assert_eq!(cam.vel_z, 0.0);
+
+        // Single extreme downward spike is capped at delta_y <= 450.0 (max step 450 * 2.2 = 990)
+        cam.apply_wheel(0.0, 15_000.0, 0.0, 0.0);
+        assert!((cam.target_z - (-990.0)).abs() < 1e-3);
+
+        // Repeated downward scrolling clamps strictly at Z_SCROLL_MIN (-8950.0)
+        for _ in 0..20 {
+            cam.apply_wheel(0.0, 450.0, 0.0, 0.0);
+        }
+        assert_eq!(cam.target_z, Z_SCROLL_MIN);
+        for _ in 0..240 {
+            cam.update(1.0 / 60.0);
+            assert!(cam.z >= Z_SCROLL_MIN && cam.z <= Z_SCROLL_MAX);
+        }
+
+        // Under reduced motion (no detent pull), Z settles strictly at Z_SCROLL_MIN (-8950.0) and Z_SCROLL_MAX (0.0)
+        let mut rm_cam = Camera::new(0.1, 50000.0, true);
+        rm_cam.apply_key_step(0.0, 0.0, -100.0, 0.0);
+        assert_eq!(rm_cam.z, Z_SCROLL_MIN);
+        rm_cam.apply_wheel(0.0, -15_000.0, 0.0, 0.0);
+        assert!(rm_cam.z > Z_SCROLL_MIN && rm_cam.z <= Z_SCROLL_MAX);
+        rm_cam.apply_key_step(0.0, 0.0, 100.0, 0.0);
+        assert_eq!(rm_cam.z, Z_SCROLL_MAX);
     }
 
     #[test]
@@ -480,8 +511,9 @@ mod tests {
     #[test]
     fn spring_damper_converges_without_overshoot() {
         let mut cam = Camera::new(0.1, 50000.0, false);
-        // Scroll to -1496 (outside any chamber detent's 160u capture radius)
-        cam.apply_wheel(0.0, 680.0, 0.0, 0.0);
+        // Scroll in two capped impulses to -1496 (outside any chamber detent's 160u capture radius)
+        cam.apply_wheel(0.0, 340.0, 0.0, 0.0);
+        cam.apply_wheel(0.0, 340.0, 0.0, 0.0);
         assert!(cam.target_z < 0.0);
         for _ in 0..120 {
             cam.update(1.0 / 60.0);
@@ -496,8 +528,10 @@ mod tests {
         let mut cam = Camera::new(0.1, 50000.0, false);
         assert_eq!(cam.detent_lock(), 1.0);
 
-        // Scroll slightly past Chamber 2 (-2000) to -2090 (within 160u capture radius)
-        cam.apply_wheel(0.0, 950.0, 0.0, 0.0);
+        // Scroll slightly past Chamber 3 (-2000) to -2090 (within 160u capture radius)
+        for _ in 0..3 {
+            cam.apply_wheel(0.0, 316.6667, 0.0, 0.0);
+        }
         for _ in 0..240 {
             cam.update(1.0 / 60.0);
         }
@@ -510,13 +544,15 @@ mod tests {
     }
 
     #[test]
-    fn dynamic_fov_widens_at_high_velocity_and_relaxes_to_38_deg() {
+    fn dynamic_fov_widens_at_high_velocity_and_relaxes_to_46_deg() {
         let mut cam = Camera::new(0.1, 50000.0, false);
-        let rest_fov = 38.0_f32.to_radians();
+        let rest_fov = 46.0_f32.to_radians();
         assert!((cam.current_fov_rad - rest_fov).abs() < 1e-5);
 
         // High-speed impulse
-        cam.apply_wheel(0.0, 2000.0, 0.0, 0.0);
+        for _ in 0..4 {
+            cam.apply_wheel(0.0, 450.0, 0.0, 0.0);
+        }
         for _ in 0..10 {
             cam.update(1.0 / 60.0);
         }
@@ -527,6 +563,15 @@ mod tests {
             cam.update(1.0 / 60.0);
         }
         assert!((cam.current_fov_rad - rest_fov).abs() < 1e-3);
+    }
+
+    #[test]
+    fn effective_fov_protects_portrait_horizontal_span() {
+        let cam = Camera::new(0.1, 50000.0, false);
+        let portrait_aspect = 390.0_f32 / 844.0_f32;
+        let fov = cam.effective_fov_rad(portrait_aspect);
+        let visible_half_width = (EYE_FOCAL_OFFSET as f32) * (fov * 0.5).tan() * portrait_aspect;
+        assert!(visible_half_width >= SAFE_HALF_WIDTH - 1e-3);
     }
 
     #[test]

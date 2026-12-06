@@ -1126,7 +1126,7 @@ fn vector_glyph(ch: char) -> VectorGlyph {
 
 /// Generate anamorphic Z-scattered stroke segments for `text` centered vertically around `y`.
 ///
-/// Each stroke receives a deterministic `dz_offset` in `[-450.0, +450.0]` around `focal_z`
+/// Each stroke receives a deterministic `dz_offset` in `[-220.0, +200.0]` around `focal_z`
 /// and `is_anamorphic = 1.0`.
 #[allow(clippy::too_many_arguments)]
 pub fn generate_anamorphic_strokes(
@@ -1144,7 +1144,7 @@ pub fn generate_anamorphic_strokes(
     let mut strokes = Vec::new();
     let mut pen_x = x;
     let base_y = y - 0.5 * font_size;
-    let thickness = (font_size * 0.06).max(1.25);
+    let thickness = (font_size * 0.068).max(1.5);
 
     for (char_pos, ch) in text.chars().enumerate() {
         let glyph = vector_glyph(ch);
@@ -1154,9 +1154,9 @@ pub fn generate_anamorphic_strokes(
                 let (lx0, ly0) = seg[0];
                 let (lx1, ly1) = seg[1];
                 let h = hash_triplet(group_id ^ id, char_pos as u32, stroke_idx);
-                // Map u32 uniformly into [-450.0, +450.0]
+                // Map u32 uniformly into [-220.0, +200.0] so all strokes stay inside focal sweet spot
                 let unit = (h as f64 / u32::MAX as f64) as f32;
-                let dz_offset = (unit * 2.0 - 1.0) * 450.0;
+                let dz_offset = -220.0 + unit * 420.0;
                 let vel_h = hash_u32(h ^ 0xA5A5_5A5A);
                 let velocity_stretch = 0.75 + 0.65 * (vel_h as f64 / u32::MAX as f64) as f32;
 
@@ -1298,7 +1298,7 @@ mod tests {
         assert_eq!(s1.len(), s2.len());
         for (a, b) in s1.iter().zip(s2.iter()) {
             assert_eq!(a.dz_offset, b.dz_offset);
-            assert!(a.dz_offset >= -450.0 && a.dz_offset <= 450.0);
+            assert!(a.dz_offset >= -220.0 && a.dz_offset <= 200.0);
             assert_eq!(a.is_anamorphic, 1.0);
             assert_eq!(a.focal_z, -2000.0);
         }
@@ -1392,6 +1392,33 @@ mod tests {
         for ch in ['&', '{', '}', '<', '>', '\''] {
             let g = vector_glyph(ch);
             assert!(!g.polylines.is_empty());
+        }
+    }
+
+    #[test]
+    fn all_alnum_strokes_are_non_degenerate_and_within_tight_scatter() {
+        for ch in ('A'..='Z').chain('a'..='z').chain('0'..='9') {
+            let strokes = generate_anamorphic_strokes(
+                7,
+                &ch.to_string(),
+                0.0,
+                0.0,
+                0.0,
+                32.0,
+                [0.1, 0.1, 0.1, 1.0],
+                0.0,
+                0.05,
+                1,
+            );
+            assert!(!strokes.is_empty(), "missing strokes for '{ch}'");
+            for s in &strokes {
+                assert!(s.x0.is_finite() && s.y0.is_finite() && s.x1.is_finite() && s.y1.is_finite());
+                assert!(
+                    (s.x0 - s.x1).hypot(s.y0 - s.y1) > 1e-3,
+                    "degenerate zero-length stroke in '{ch}'"
+                );
+                assert!(s.dz_offset >= -220.0 && s.dz_offset <= 200.0);
+            }
         }
     }
 }

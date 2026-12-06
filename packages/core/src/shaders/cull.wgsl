@@ -55,7 +55,7 @@ fn apply_thurston_metric(world_pos: vec3<f32>) -> vec3<f32> {
     let dy = world_pos.y - camera.camera_pos.y;
 
     if (metric_mode < 1.5) {
-        let kd = clamp(depth * 0.00048, 0.0, 1.8);
+        let kd = clamp(depth * 0.00105, 0.0, 2.3);
         let radial_scale = select(1.0, sinh(kd) / kd, kd > 0.001);
         return vec3<f32>(
             camera.camera_pos.x + dx * radial_scale,
@@ -64,11 +64,11 @@ fn apply_thurston_metric(world_pos: vec3<f32>) -> vec3<f32> {
         );
     }
 
-    let twist = depth * 0.00045;
+    let twist = depth * 0.00125;
     let c = cos(twist);
     let s = sin(twist);
     let rx = dx * c - dy * s;
-    let ry = dx * s + dy * c + clamp(dx * depth * 0.00012, -220.0, 220.0);
+    let ry = dx * s + dy * c + clamp(dx * depth * 0.00032, -320.0, 320.0);
     return vec3<f32>(
         camera.camera_pos.x + rx,
         camera.camera_pos.y + ry,
@@ -112,12 +112,12 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     let rot = node.size_rot_flags.z;
     let c = abs(cos(rot));
     let s = abs(sin(rot));
-    let metric_pad = select(1.0, 1.7, fx.fx_flags.w >= 0.5);
+    let metric_pad = select(1.0, 2.2, fx.fx_flags.w >= 0.5);
     let bound_hx = (hw * c + hh * s) * metric_pad;
     let bound_hy = (hw * s + hh * c) * metric_pad;
 
     let ndc = clip.xy / clip.w;
-    let ndc_extra = select(0.0, 0.35, fx.fx_flags.w >= 0.5);
+    let ndc_extra = select(0.0, 0.55, fx.fx_flags.w >= 0.5);
     let margin_x = (abs(camera.view_proj[0].x) * bound_hx + abs(camera.view_proj[1].x) * bound_hy) / clip.w + ndc_extra;
     let margin_y = (abs(camera.view_proj[0].y) * bound_hx + abs(camera.view_proj[1].y) * bound_hy) / clip.w + ndc_extra;
 

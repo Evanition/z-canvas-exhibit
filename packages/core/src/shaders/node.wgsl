@@ -53,7 +53,7 @@ fn apply_thurston_metric(world_pos: vec3<f32>) -> vec3<f32> {
     let dy = world_pos.y - camera.camera_pos.y;
 
     if (metric_mode < 1.5) {
-        let kd = clamp(depth * 0.00048, 0.0, 1.8);
+        let kd = clamp(depth * 0.00105, 0.0, 2.3);
         let radial_scale = select(1.0, sinh(kd) / kd, kd > 0.001);
         return vec3<f32>(
             camera.camera_pos.x + dx * radial_scale,
@@ -62,11 +62,11 @@ fn apply_thurston_metric(world_pos: vec3<f32>) -> vec3<f32> {
         );
     }
 
-    let twist = depth * 0.00045;
+    let twist = depth * 0.00125;
     let c = cos(twist);
     let s = sin(twist);
     let rx = dx * c - dy * s;
-    let ry = dx * s + dy * c + clamp(dx * depth * 0.00012, -220.0, 220.0);
+    let ry = dx * s + dy * c + clamp(dx * depth * 0.00032, -320.0, 320.0);
     return vec3<f32>(
         camera.camera_pos.x + rx,
         camera.camera_pos.y + ry,
@@ -251,6 +251,23 @@ fn eval_sdf_portal(uv_aspect: vec2<f32>, parallax: vec2<f32>, time: f32, node_id
         if (t_ray > 4.2) {
             break;
         }
+    }
+
+    let theme_invert = fx.instrument_params.x;
+    if (theme_invert < 0.5) {
+        if (!hit) {
+            return vec4<f32>(0.0, 0.0, 0.0, 0.0);
+        }
+        let p = ro + rd * t_ray;
+        let n = portal_normal(p, time, seed_phase);
+        let fresnel = pow(1.0 - max(dot(n, -rd), 0.0), 2.1);
+        let key = max(dot(n, normalize(vec3<f32>(0.6, 0.8, 0.7))), 0.0);
+        let cobalt = vec3<f32>(0.0, 0.267, 0.8);
+        let graphite = vec3<f32>(0.14, 0.16, 0.20);
+        let orange = vec3<f32>(1.0, 0.231, 0.0);
+        let rim = mix(cobalt, orange, 0.25 + 0.25 * sin(time * 1.3 + p.y * 3.0));
+        let rgb = mix(graphite * (0.65 + 0.35 * key), rim, fresnel * 0.82);
+        return vec4<f32>(rgb, 0.44 + fresnel * 0.36);
     }
 
     let bg = vec3<f32>(0.02, 0.03, 0.07);

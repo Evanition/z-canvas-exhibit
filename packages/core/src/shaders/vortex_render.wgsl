@@ -87,7 +87,7 @@ fn vs_main(
     let t_dir = select(vec2<f32>(1.0, 0.0), delta / seg_len, seg_len > 0.0001);
     let n_dir = vec2<f32>(-t_dir.y, t_dir.x);
 
-    let half_width_px = 0.7 + seed * 0.55;
+    let half_width_px = 1.0 + seed * 0.75;
     let aa_pad = 1.0;
     let total_half_px = half_width_px + aa_pad;
 
@@ -99,7 +99,7 @@ fn vs_main(
     let scr_offset = t_dir * (cap_sign * total_half_px) + n_dir * (side_sign * total_half_px);
     let clip_offset = scr_offset * (2.0 / viewport) * base_clip.w;
 
-    // Palette: Graphite ink dust on Paper mode vs cyan/violet HDR streaks on Phosphor mode
+    // Palette: Graphite & International Orange ink streaks on Paper vs electric HDR cyan on Phosphor
     let pulse_origin = fx.pulse_params.x;
     let pulse_radius = fx.pulse_params.y;
     let pulse_intensity = fx.pulse_params.z;
@@ -107,14 +107,15 @@ fn vs_main(
     let wave_glow = pulse_intensity * exp(-dist_to_wave * 0.012);
     let theme_invert = fx.instrument_params.x;
 
-    let paper_dust = vec3<f32>(0.10, 0.11, 0.13);
-    let phosphor_streak = mix(vec3<f32>(0.22, 0.86, 1.15), vec3<f32>(0.68, 0.48, 1.15), fract(seed * 3.17));
+    let palette_t = fract(seed * 3.17);
+    let paper_dust = mix(vec3<f32>(0.067, 0.067, 0.067), vec3<f32>(1.0, 0.231, 0.0), smoothstep(0.66, 0.96, palette_t));
+    let phosphor_streak = mix(vec3<f32>(0.24, 1.05, 1.42), vec3<f32>(0.78, 0.48, 1.28), palette_t);
     var rgb = select(paper_dust, phosphor_streak, theme_invert > 0.5);
     let pulse_tint = select(vec3<f32>(1.0, 0.231, 0.0), vec3<f32>(0.75, 1.35, 1.55), theme_invert > 0.5);
     rgb = mix(rgb, pulse_tint, clamp(wave_glow, 0.0, 1.0));
     let life_pulse = 0.55 + 0.45 * sin(particle.pos_life.w * 6.2831853);
-    let base_alpha = select(0.24 * life_pulse, 0.32 * life_pulse, theme_invert > 0.5);
-    let alpha = clamp(base_alpha + wave_glow * 0.65, 0.05, 0.95);
+    let base_alpha = select(0.42 * life_pulse, 0.54 * life_pulse, theme_invert > 0.5);
+    let alpha = clamp(base_alpha + wave_glow * 0.65, 0.14, 0.96);
 
     out.clip_pos = vec4<f32>(base_clip.xy + clip_offset, base_clip.z, base_clip.w);
     out.along_dist = endpoint * seg_len + cap_sign * total_half_px;

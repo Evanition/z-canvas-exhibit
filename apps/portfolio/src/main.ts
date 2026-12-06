@@ -306,36 +306,36 @@ async function bootstrap(): Promise<void> {
   }
 
   // =========================================================================
-  // CHAMBER 6 (Z = -1050): Catoptric Anamorphosis Optics Lab
+  // CHAMBER 2 (Z = -1050): Catoptric Anamorphosis Optics Lab
   // =========================================================================
   {
     const opticsTitle = CATOPTRIC_SPHERICAL_SUMMARY.title;
-    const opticsTitleW = estimateAnamorphicWidth(opticsTitle, 18, 0.05);
+    const opticsTitleW = estimateAnamorphicWidth(opticsTitle, 16, 0.05);
     canvas.addText({
       text: opticsTitle,
       x: -opticsTitleW * 0.5,
-      y: 175,
+      y: 138,
       z: -1050,
       mode: 'anamorphic-stroke',
-      fontSize: 18,
+      fontSize: 16,
       color: [0.067, 0.067, 0.067, 0.96],
       focalZ: -1050,
       letterSpacing: 0.05,
-      chamberId: 6,
+      chamberId: 2,
     });
 
     // Upper center: WASM-computed spherical anamorphosis sculpture
     canvas.addProcedural({
       kind: 'spherical-anamorph',
       x: 0,
-      y: 175,
+      y: 138,
       z: -1120,
-      scale: 145,
+      scale: 115,
       detail: 5,
       thickness: 1.2,
       color: [0.0, 0.267, 0.8, 0.78],
       focalZ: -1050,
-      groupId: 6,
+      groupId: 2,
     });
 
     for (const bench of CATOPTRIC_BENCHES) {
@@ -348,9 +348,9 @@ async function bootstrap(): Promise<void> {
         shaderKind: bench.shaderKind,
         interactive: true,
         color: bench.color,
-        cornerRadius: 10,
+        cornerRadius: 4,
         borderWidth: 1.5,
-        chamberId: 6,
+        chamberId: 2,
       });
       catoptricByNodeId.set(nodeId, bench);
       nodeIdByCatoptricId.set(bench.id, nodeId);
@@ -359,34 +359,34 @@ async function bootstrap(): Promise<void> {
       canvas.addProcedural({
         kind: bench.proceduralKind,
         x: bench.x,
-        y: -155,
+        y: -132,
         z: -1020,
-        scale: 140,
+        scale: 110,
         detail: 6,
         thickness: 1.3,
         color: bench.proceduralColor,
         focalZ: -1050,
-        groupId: 6,
+        groupId: 2,
       });
 
-      const labelW = estimateBitpackWidth(bench.label, 8.8, 0.05);
+      const labelW = estimateBitpackWidth(bench.label, 7.4, 0.05);
       canvas.addText({
         text: bench.label,
         x: bench.x - labelW * 0.5,
-        y: bench.y - bench.height * 0.5 - 16,
+        y: bench.y - bench.height * 0.5 - 14,
         z: bench.z + 0.5,
         mode: 'bitpack-u32',
-        fontSize: 8.8,
+        fontSize: 7.4,
         color: bench.color,
         focalZ: bench.z,
         letterSpacing: 0.05,
-        chamberId: 6,
+        chamberId: 2,
       });
     }
   }
 
   // =========================================================================
-  // CHAMBER 2 (Z = -2000): The Chronological Core Sample
+  // CHAMBER 3 (Z = -2000): The Chronological Core Sample
   // =========================================================================
   {
     const ringVertices: Array<Array<{ x: number; y: number }>> = [];
@@ -398,78 +398,78 @@ async function bootstrap(): Promise<void> {
         milestone.radius,
         milestone.z,
         milestone.color,
-        2,
+        3,
         2.0
       );
       ringVertices.push(verts);
 
-      // Perimeter bitpack-u32 telemetry placed at staggered radial anchors per ring
-      // so all 5 rings' labels remain separated in perspective and clear of the HUD.
+      // Perimeter bitpack-u32 telemetry placed within safe optical bounds [-220..+220, -115..+125]
+      // so all 5 rings' labels remain separated in perspective and clear of edges/HUD.
       let yearX = 0;
       let yearY = 0;
-      let yearSize = 20;
+      let yearSize = 15;
       let roleX = 0;
       let roleY = 0;
-      let roleSize = 10.5;
+      let roleSize = 8.8;
       let hiX = 0;
       let hiY = 0;
-      let hiSize = 8.8;
+      let hiSize = 7.2;
 
       if (idx === 0) {
-        // 2022 (Z=-1500): upper-right shoulder outside ring
-        yearSize = 18;
-        roleSize = 10;
-        hiSize = 8.2;
-        yearX = 115;
-        yearY = 176;
-        roleX = 115;
-        roleY = 156;
-        hiX = 115;
-        hiY = 142;
+        // 2022 (Z=-1500): upper-right shoulder inside safe frame
+        yearSize = 14;
+        roleSize = 8.0;
+        hiSize = 6.8;
+        yearX = 112;
+        yearY = 122;
+        roleX = 112;
+        roleY = 104;
+        hiX = 112;
+        hiY = 92;
       } else if (idx === 1) {
         // 2023 (Z=-1750): upper-left flank clear of 2024 ring and top HUD
-        yearSize = 13;
-        roleSize = 7.5;
-        hiSize = 5.8;
-        yearX = -228;
-        yearY = 106;
-        roleX = -228;
-        roleY = 88;
-        hiX = -228;
-        hiY = 74;
+        yearSize = 12.5;
+        roleSize = 7.2;
+        hiSize = 6.0;
+        yearX = -210;
+        yearY = 96;
+        roleX = -210;
+        roleY = 80;
+        hiX = -210;
+        hiY = 68;
       } else if (idx === 2) {
-        // 2024 (Z=-2000): centered above ring (clears bottom HUD completely)
-        yearSize = 18;
-        roleSize = 10.5;
-        hiSize = 8.8;
+        // 2024 (Z=-2000): centered above ring (clears top HUD completely)
+        yearSize = 15;
+        roleSize = 8.8;
+        hiSize = 7.2;
         yearX = -estimateBitpackWidth(milestone.year, yearSize, 0.08) * 0.5;
-        yearY = milestone.radius * 0.72 + 55;
+        yearY = 122;
         roleX = -estimateBitpackWidth(milestone.role, roleSize, 0.06) * 0.5;
-        roleY = milestone.radius * 0.72 + 33;
+        roleY = 104;
         hiX = -estimateBitpackWidth(milestone.highlight, hiSize, 0.05) * 0.5;
-        hiY = milestone.radius * 0.72 + 17;
+        hiY = 91;
       } else if (idx === 3) {
-        // 2025 (Z=-2250): centered below 2025 ring inside 2024 perimeter
-        yearSize = 20;
-        roleSize = 11;
-        hiSize = 8.2;
+        // 2025 (Z=-2250): centered below 2025 ring inside safe lower bound
+        yearSize = 16;
+        roleSize = 9.2;
+        hiSize = 7.2;
         yearX = -estimateBitpackWidth(milestone.year, yearSize, 0.08) * 0.5;
-        yearY = -milestone.radius * 0.72 - 20;
+        yearY = -74;
         roleX = -estimateBitpackWidth(milestone.role, roleSize, 0.06) * 0.5;
-        roleY = -milestone.radius * 0.72 - 40;
+        roleY = -92;
         hiX = -estimateBitpackWidth(milestone.highlight, hiSize, 0.05) * 0.5;
-        hiY = -milestone.radius * 0.72 - 55;
+        hiY = -106;
       } else {
         // 2026 (Z=-2500): centered inside the innermost focal core ring
-        yearSize = 26;
-        roleSize = 11;
-        hiSize = 9;
+        yearSize = 21;
+        roleSize = 9.5;
+        hiSize = 7.6;
         yearX = -estimateBitpackWidth(milestone.year, yearSize, 0.08) * 0.5;
-        yearY = 24;
+        yearY = 20;
         roleX = -estimateBitpackWidth(milestone.role, roleSize, 0.06) * 0.5;
         roleY = -4;
         hiX = -estimateBitpackWidth(milestone.highlight, hiSize, 0.05) * 0.5;
-        hiY = -22;
+        hiY = -20;
       }
 
       canvas.addText({
@@ -482,7 +482,7 @@ async function bootstrap(): Promise<void> {
         color: milestone.color,
         focalZ: milestone.z,
         letterSpacing: 0.08,
-        chamberId: 2,
+        chamberId: 3,
       });
 
       canvas.addText({
@@ -495,7 +495,7 @@ async function bootstrap(): Promise<void> {
         color: [0.067, 0.067, 0.067, 0.96],
         focalZ: milestone.z,
         letterSpacing: 0.06,
-        chamberId: 2,
+        chamberId: 3,
       });
 
       canvas.addText({
@@ -508,7 +508,7 @@ async function bootstrap(): Promise<void> {
         color: [0.275, 0.271, 0.259, 0.9],
         focalZ: milestone.z,
         letterSpacing: 0.05,
-        chamberId: 2,
+        chamberId: 3,
       });
     }
 
@@ -529,59 +529,59 @@ async function bootstrap(): Promise<void> {
           thickness: 1.1,
           color: [0.275, 0.271, 0.259, 0.42],
           focalZ: -2000,
-          groupId: 2,
+          groupId: 3,
         });
       }
     }
 
     // Flanking Moiré Astrolabe Reticles & Rule 110 Cellular Automaton telemetry panels
     canvas.addNode({
-      x: -305,
-      y: 55,
+      x: -205,
+      y: 52,
       z: -1750,
-      width: 112,
-      height: 112,
+      width: 92,
+      height: 92,
       shaderKind: 'moire-reticle',
       interactive: false,
       color: [0.067, 0.067, 0.067, 0.92],
-      chamberId: 2,
+      chamberId: 3,
     });
     canvas.addNode({
-      x: 305,
-      y: 55,
+      x: 205,
+      y: 52,
       z: -1750,
-      width: 118,
-      height: 78,
+      width: 96,
+      height: 64,
       cornerRadius: 2,
       borderWidth: 1.4,
       shaderKind: 'ca-rule110',
       interactive: false,
       color: [0.0, 0.267, 0.8, 0.9],
-      chamberId: 2,
+      chamberId: 3,
     });
     canvas.addNode({
-      x: -295,
-      y: -58,
+      x: -195,
+      y: -52,
       z: -2250,
-      width: 118,
-      height: 78,
+      width: 96,
+      height: 64,
       cornerRadius: 2,
       borderWidth: 1.4,
       shaderKind: 'ca-rule110',
       interactive: false,
       color: [0.067, 0.067, 0.067, 0.9],
-      chamberId: 2,
+      chamberId: 3,
     });
     canvas.addNode({
-      x: 295,
-      y: -58,
+      x: 195,
+      y: -52,
       z: -2250,
-      width: 112,
-      height: 112,
+      width: 92,
+      height: 92,
       shaderKind: 'moire-reticle',
       interactive: false,
       color: [1.0, 0.231, 0.0, 0.92],
-      chamberId: 2,
+      chamberId: 3,
     });
 
     // Structural cylindrical & conical anamorphic optical arcs intertwined with strata rings
@@ -590,58 +590,58 @@ async function bootstrap(): Promise<void> {
       x: 0,
       y: 0,
       z: -1850,
-      scale: 240,
+      scale: 185,
       detail: 6,
       thickness: 1.1,
       color: [0.0, 0.267, 0.8, 0.45],
       focalZ: -2000,
-      groupId: 2,
+      groupId: 3,
     });
     canvas.addProcedural({
       kind: 'conical-anamorph',
       x: 0,
       y: 0,
       z: -2150,
-      scale: 220,
+      scale: 175,
       detail: 6,
       thickness: 1.1,
       color: [1.0, 0.231, 0.0, 0.45],
       focalZ: -2000,
-      groupId: 2,
+      groupId: 3,
     });
   }
 
   // =========================================================================
-  // CHAMBER 7 (Z = -3100): 4D Hyperspace Gallery
+  // CHAMBER 4 (Z = -3100): 4D Hyperspace Gallery
   // =========================================================================
   {
     const hyperTitle = HYPERSPACE_24CELL_SUMMARY.title;
-    const hyperTitleW = estimateAnamorphicWidth(hyperTitle, 18, 0.05);
+    const hyperTitleW = estimateAnamorphicWidth(hyperTitle, 16, 0.05);
     canvas.addText({
       text: hyperTitle,
       x: -hyperTitleW * 0.5,
-      y: 175,
+      y: 138,
       z: -3100,
       mode: 'anamorphic-stroke',
-      fontSize: 18,
+      fontSize: 16,
       color: [0.067, 0.067, 0.067, 0.96],
       focalZ: -3100,
       letterSpacing: 0.05,
-      chamberId: 7,
+      chamberId: 4,
     });
 
     // Upper center: WASM-computed regular 4D 24-cell {3,4,3}
     canvas.addProcedural({
       kind: 'polytope-24cell',
       x: 0,
-      y: 175,
+      y: 138,
       z: -3170,
-      scale: 155,
+      scale: 115,
       detail: 6,
       thickness: 1.5,
       color: [0.0, 0.267, 0.8, 0.88],
       focalZ: -3100,
-      groupId: 7,
+      groupId: 4,
     });
 
     for (const bench of HYPERSPACE_BENCHES) {
@@ -654,9 +654,9 @@ async function bootstrap(): Promise<void> {
         shaderKind: bench.shaderKind,
         interactive: true,
         color: bench.color,
-        cornerRadius: 10,
+        cornerRadius: 4,
         borderWidth: 1.5,
-        chamberId: 7,
+        chamberId: 4,
       });
       hyperspaceByNodeId.set(nodeId, bench);
       nodeIdByHyperspaceId.set(bench.id, nodeId);
@@ -665,34 +665,34 @@ async function bootstrap(): Promise<void> {
       canvas.addProcedural({
         kind: bench.proceduralKind,
         x: bench.x,
-        y: -155,
+        y: -132,
         z: -3060,
-        scale: 135,
+        scale: 110,
         detail: 7,
         thickness: bench.id === 'hyperspace-24cell' ? 1.35 : 1.3,
         color: bench.proceduralColor,
         focalZ: -3100,
-        groupId: 7,
+        groupId: 4,
       });
 
-      const labelW = estimateBitpackWidth(bench.label, 8.6, 0.05);
+      const labelW = estimateBitpackWidth(bench.label, 7.4, 0.05);
       canvas.addText({
         text: bench.label,
         x: bench.x - labelW * 0.5,
-        y: bench.y - bench.height * 0.5 - 16,
+        y: bench.y - bench.height * 0.5 - 14,
         z: bench.z + 0.5,
         mode: 'bitpack-u32',
-        fontSize: 8.6,
+        fontSize: 7.4,
         color: bench.color,
         focalZ: bench.z,
         letterSpacing: 0.05,
-        chamberId: 7,
+        chamberId: 4,
       });
     }
   }
 
   // =========================================================================
-  // CHAMBER 3 (Z = -4200): The Exploded Blueprint
+  // CHAMBER 5 (Z = -4200): The Exploded Blueprint
   // =========================================================================
   {
     for (let layerIdx = 0; layerIdx < ARCHITECTURE_LAYERS.length; layerIdx++) {
@@ -708,22 +708,22 @@ async function bootstrap(): Promise<void> {
         color: layer.fillColor,
         cornerRadius: 2,
         borderWidth: 1.6,
-        chamberId: 3,
+        chamberId: 5,
         interactive: false,
         visible: true,
       });
 
       canvas.addText({
         text: layer.name,
-        x: -layer.width * 0.5 + 18,
-        y: layer.height * 0.5 - 20,
+        x: -layer.width * 0.5 + 16,
+        y: layer.height * 0.5 - 16,
         z: layer.z + 0.5,
         mode: 'bitpack-u32',
-        fontSize: 12,
+        fontSize: 11,
         color: [0.067, 0.067, 0.067, 0.95],
         focalZ: layer.z,
         letterSpacing: 0.06,
-        chamberId: 3,
+        chamberId: 5,
       });
 
       // Interactive Hardware Stencil-Buffer Portal project frames on this plane
@@ -737,7 +737,7 @@ async function bootstrap(): Promise<void> {
           color: sub.color,
           cornerRadius: 2,
           borderWidth: 1.8,
-          chamberId: 3,
+          chamberId: 5,
           interactive: true,
           visible: true,
           portal: true,
@@ -745,18 +745,18 @@ async function bootstrap(): Promise<void> {
         subsystemByNodeId.set(nodeId, sub);
         nodeIdBySubsystemId.set(sub.id, nodeId);
 
-        const labelW = estimateBitpackWidth(sub.shortLabel, 8.0, 0.04);
+        const labelW = estimateBitpackWidth(sub.shortLabel, 7.4, 0.04);
         canvas.addText({
           text: sub.shortLabel,
           x: sub.x - labelW * 0.5,
           y: sub.y,
           z: sub.z + 0.6,
           mode: 'bitpack-u32',
-          fontSize: 8.0,
+          fontSize: 7.4,
           color: [0.98, 0.98, 0.97, 0.98],
           focalZ: sub.z,
           letterSpacing: 0.04,
-          chamberId: 3,
+          chamberId: 5,
         });
       }
 
@@ -782,7 +782,7 @@ async function bootstrap(): Promise<void> {
             thickness: 1.2,
             color: [0.275, 0.271, 0.259, 0.42],
             focalZ: (layer.z + nextLayer.z) * 0.5,
-            groupId: 3,
+            groupId: 5,
           });
         }
 
@@ -800,7 +800,7 @@ async function bootstrap(): Promise<void> {
             thickness: 1.6,
             color: [1.0, 0.231, 0.0, 0.64],
             focalZ: (fromSub.z + toSub.z) * 0.5,
-            groupId: 3,
+            groupId: 5,
           });
         }
       }
@@ -809,29 +809,29 @@ async function bootstrap(): Promise<void> {
     // Velocity-reactive Lissajous Harmonic Oscilloscopes on Worker (Z=-4400) and GPU (Z=-5200) layers
     canvas.addNode({
       x: -165,
-      y: 82,
+      y: 52,
       z: -4399,
-      width: 110,
-      height: 64,
+      width: 96,
+      height: 56,
       cornerRadius: 2,
       borderWidth: 1.4,
       shaderKind: 'oscilloscope',
       interactive: false,
       color: [0.0, 0.267, 0.8, 0.9],
-      chamberId: 3,
+      chamberId: 5,
     });
     canvas.addNode({
       x: 165,
-      y: 78,
+      y: 52,
       z: -5199,
-      width: 110,
-      height: 64,
+      width: 96,
+      height: 56,
       cornerRadius: 2,
       borderWidth: 1.4,
       shaderKind: 'oscilloscope',
       interactive: false,
       color: [1.0, 0.231, 0.0, 0.9],
-      chamberId: 3,
+      chamberId: 5,
     });
 
     // Space-filling Hilbert Curve etched onto the WASM/Memory layer (Z = -4800)
@@ -840,12 +840,12 @@ async function bootstrap(): Promise<void> {
       x: 0,
       y: 0,
       z: -4800,
-      scale: 340,
+      scale: 280,
       detail: 4,
       thickness: 1.4,
       color: [0.067, 0.067, 0.067, 0.56],
       focalZ: -4800,
-      groupId: 3,
+      groupId: 5,
     });
 
     // Structural 4D 24-cell & Hopf Fibration wireframes embedded across Blueprint Z-planes
@@ -854,44 +854,44 @@ async function bootstrap(): Promise<void> {
       x: 0,
       y: 0,
       z: -4200,
-      scale: 260,
+      scale: 230,
       detail: 6,
       thickness: 1.2,
       color: [0.0, 0.267, 0.8, 0.44],
       focalZ: -4200,
-      groupId: 3,
+      groupId: 5,
     });
     canvas.addProcedural({
       kind: 'hopf-fibration',
       x: 0,
       y: 0,
       z: -4600,
-      scale: 250,
+      scale: 220,
       detail: 6,
       thickness: 1.15,
       color: [0.275, 0.271, 0.259, 0.42],
       focalZ: -4600,
-      groupId: 3,
+      groupId: 5,
     });
   }
 
   // =========================================================================
-  // CHAMBER 8 (Z = -5900): Non-Euclidean & Illusion Lab
+  // CHAMBER 6 (Z = -5900): Non-Euclidean & Illusion Lab
   // =========================================================================
   {
     const nonEucTitle = NON_EUC_PAPERS_SUMMARY.strokeTitle;
-    const nonEucTitleW = estimateAnamorphicWidth(nonEucTitle, 17, 0.05);
+    const nonEucTitleW = estimateAnamorphicWidth(nonEucTitle, 16, 0.05);
     canvas.addText({
       text: nonEucTitle,
       x: -nonEucTitleW * 0.5,
-      y: 175,
+      y: 138,
       z: -5900,
       mode: 'anamorphic-stroke',
-      fontSize: 17,
+      fontSize: 16,
       color: [0.067, 0.067, 0.067, 0.96],
       focalZ: -5900,
       letterSpacing: 0.05,
-      chamberId: 8,
+      chamberId: 6,
     });
 
     // Aperiodic "Hat" Einstein Monotile Backdrop (Smith, Myers, Kaplan & Goodman-Strauss, 2023)
@@ -900,12 +900,12 @@ async function bootstrap(): Promise<void> {
       x: 0,
       y: 0,
       z: -5960,
-      scale: 360,
+      scale: 320,
       detail: 7,
       thickness: 1.35,
       color: [0.275, 0.271, 0.259, 0.65],
       focalZ: -5900,
-      groupId: 8,
+      groupId: 6,
     });
 
     for (const bench of NON_EUC_BENCHES) {
@@ -918,31 +918,31 @@ async function bootstrap(): Promise<void> {
         shaderKind: bench.shaderKind,
         interactive: true,
         color: bench.color,
-        cornerRadius: 10,
+        cornerRadius: 4,
         borderWidth: 1.5,
-        chamberId: 8,
+        chamberId: 6,
       });
       nonEucByNodeId.set(nodeId, bench);
       nodeIdByNonEucId.set(bench.id, nodeId);
 
-      const labelW = estimateBitpackWidth(bench.label, 8.0, 0.04);
+      const labelW = estimateBitpackWidth(bench.label, 7.4, 0.04);
       canvas.addText({
         text: bench.label,
         x: bench.x - labelW * 0.5,
-        y: bench.y - bench.height * 0.5 - 16,
+        y: bench.y - bench.height * 0.5 - 14,
         z: bench.z + 0.5,
         mode: 'bitpack-u32',
-        fontSize: 8.0,
+        fontSize: 7.4,
         color: bench.color,
         focalZ: bench.z,
         letterSpacing: 0.04,
-        chamberId: 8,
+        chamberId: 6,
       });
     }
   }
 
   // =========================================================================
-  // CHAMBER 4 (Z = -6800): The 10,080-Node Archive Tunnel
+  // CHAMBER 7 (Z = -6800): The 10,080-Node Archive Tunnel
   // =========================================================================
   {
     const header = 'ARCHIVE TUNNEL // 10,080 NODES';
@@ -950,14 +950,14 @@ async function bootstrap(): Promise<void> {
     canvas.addText({
       text: header,
       x: -headerW * 0.5,
-      y: 192,
+      y: 165,
       z: -6020,
       mode: 'bitpack-u32',
       fontSize: 14,
       color: [0.067, 0.067, 0.067, 0.94],
       focalZ: -6020,
       letterSpacing: 0.06,
-      chamberId: 4,
+      chamberId: 7,
     });
 
     const archiveFloats = await archiveTransformsPromise;
@@ -980,7 +980,7 @@ async function bootstrap(): Promise<void> {
           ],
           cornerRadius: 2,
           borderWidth: 0.8,
-          chamberId: 4,
+          chamberId: 7,
           interactive: true,
           visible: true,
         });
@@ -996,7 +996,7 @@ async function bootstrap(): Promise<void> {
           color: entry.color,
           cornerRadius: 2,
           borderWidth: 0.8,
-          chamberId: 4,
+          chamberId: 7,
           interactive: true,
           visible: true,
         });
@@ -1011,52 +1011,52 @@ async function bootstrap(): Promise<void> {
       x: 0,
       y: 0,
       z: -6900,
-      scale: 320,
+      scale: 280,
       detail: 1400,
       thickness: 1.8,
       color: [0.0, 0.267, 0.8, 0.85],
       focalZ: -6800,
-      groupId: 4,
+      groupId: 7,
     });
   }
 
   // =========================================================================
-  // CHAMBER 5 (Z = -8800): The Kinetic Terminal
+  // CHAMBER 8 (Z = -8800): The Kinetic Terminal
   // =========================================================================
   {
     const terminalZ = -8800;
     const title = 'KINETIC TERMINAL // Z:-8800';
-    const titleW = estimateAnamorphicWidth(title, 26, 0.05);
+    const titleW = estimateAnamorphicWidth(title, 22, 0.05);
     canvas.addText({
       text: title,
       x: -titleW * 0.5,
-      y: 122,
+      y: 132,
       z: terminalZ,
       mode: 'anamorphic-stroke',
-      fontSize: 26,
+      fontSize: 22,
       color: [0.067, 0.067, 0.067, 1.0],
       focalZ: terminalZ,
       letterSpacing: 0.05,
-      chamberId: 5,
+      chamberId: 8,
     });
 
     const subtitle = 'END OF CORE  //  DIRECT UPLINK';
-    const subtitleW = estimateAnamorphicWidth(subtitle, 13, 0.05);
+    const subtitleW = estimateAnamorphicWidth(subtitle, 12, 0.05);
     canvas.addText({
       text: subtitle,
       x: -subtitleW * 0.5,
-      y: 78,
+      y: 98,
       z: terminalZ,
       mode: 'anamorphic-stroke',
-      fontSize: 13,
+      fontSize: 12,
       color: [1.0, 0.231, 0.0, 0.96],
       focalZ: terminalZ,
       letterSpacing: 0.05,
-      chamberId: 5,
+      chamberId: 8,
     });
 
     // Architectural terminal console frame
-    buildPolygonRing(canvas, 8, 340, terminalZ, [0.275, 0.271, 0.259, 0.55], 5, 1.5);
+    buildPolygonRing(canvas, 8, 260, terminalZ, [0.275, 0.271, 0.259, 0.55], 8, 1.5);
 
     // Glowing Thomas Strange Attractor halo behind the command deck
     canvas.addProcedural({
@@ -1064,12 +1064,12 @@ async function bootstrap(): Promise<void> {
       x: 0,
       y: 10,
       z: -8960,
-      scale: 280,
+      scale: 240,
       detail: 1100,
       thickness: 1.6,
       color: [0.0, 0.267, 0.8, 0.72],
       focalZ: -8800,
-      groupId: 5,
+      groupId: 8,
     });
 
     for (const action of TERMINAL_ACTIONS) {
@@ -1080,41 +1080,41 @@ async function bootstrap(): Promise<void> {
         width: action.width,
         height: action.height,
         color: action.color,
-        cornerRadius: 9,
+        cornerRadius: 4,
         borderWidth: 1.8,
-        chamberId: 5,
+        chamberId: 8,
         interactive: true,
         visible: true,
       });
       terminalByNodeId.set(nodeId, action);
 
       const labelText = action.id === 'warp' ? 'WARP TO SURFACE' : action.label;
-      const labelW = estimateBitpackWidth(labelText, 10, 0.05);
+      const labelW = estimateBitpackWidth(labelText, 9.5, 0.05);
       canvas.addText({
         text: labelText,
         x: action.x - labelW * 0.5,
         y: action.y + 8,
         z: action.z + 0.6,
         mode: 'bitpack-u32',
-        fontSize: 10,
+        fontSize: 9.5,
         color: [0.98, 0.99, 1.0, 1.0],
         focalZ: action.z,
         letterSpacing: 0.05,
-        chamberId: 5,
+        chamberId: 8,
       });
 
-      const subW = estimateBitpackWidth(action.sublabel, 7.2, 0.04);
+      const subW = estimateBitpackWidth(action.sublabel, 7.0, 0.04);
       canvas.addText({
         text: action.sublabel,
         x: action.x - subW * 0.5,
-        y: action.y - 12,
+        y: action.y - 11,
         z: action.z + 0.6,
         mode: 'bitpack-u32',
-        fontSize: 7.2,
+        fontSize: 7.0,
         color: [0.76, 0.84, 0.94, 0.9],
         focalZ: action.z,
         letterSpacing: 0.04,
-        chamberId: 5,
+        chamberId: 8,
       });
     }
   }
@@ -1267,10 +1267,46 @@ async function bootstrap(): Promise<void> {
     }
   };
 
-  const jumpToChamber = (z: number): void => {
+  const resolveWaypointByZ = (z: number) => {
+    let best = WAYPOINTS[0]!;
+    let bestDist = Infinity;
+    for (const wp of WAYPOINTS) {
+      const d = Math.abs(wp.z - z);
+      if (d < bestDist) {
+        bestDist = d;
+        best = wp;
+      }
+    }
+    return best;
+  };
+
+  const resolveWaypointByHash = (hash: string) => {
+    const clean = hash.replace(/^#/, '').trim();
+    if (!clean) return null;
+    const id = clean.startsWith('chamber-') ? clean.slice('chamber-'.length) : clean;
+    return WAYPOINTS.find((w) => w.id === id) ?? null;
+  };
+
+  const syncHashForChamber = (chamberId: ChamberId): void => {
+    const targetHash = `#chamber-${chamberId}`;
+    if (window.location.hash !== targetHash) {
+      window.history.pushState({ chamberId }, '', targetHash);
+    }
+  };
+
+  const jumpToChamber = (
+    z: number,
+    options: { updateHash?: boolean; instant?: boolean } = {}
+  ): void => {
+    const { updateHash = true, instant = false } = options;
     closeOverlay(false, false);
     pendingStepTargetZ = null;
-    canvas.flyTo({ x: 0, y: 0, z }, { duration: reducedMotion ? 0 : 850 });
+    hud.setHoverInfo(null);
+    const wp = resolveWaypointByZ(z);
+    if (updateHash) {
+      syncHashForChamber(wp.id);
+    }
+    canvas.flyTo({ x: 0, y: 0, z }, { duration: reducedMotion || instant ? 0 : 850 });
     hud.setActiveChamberByZ(z);
     rmStage.showChamber(z);
   };
@@ -1426,7 +1462,7 @@ async function bootstrap(): Promise<void> {
     );
     openDetailOverlay({
       nodeId: resolvedId,
-      kicker: `CHAMBER 04 // ${entry.code} // ${entry.category}`,
+      kicker: `CHAMBER 07 // ${entry.code} // ${entry.category}`,
       title: entry.title,
       summary: entry.summary,
       metrics: [
@@ -1443,7 +1479,10 @@ async function bootstrap(): Promise<void> {
 
   const triggerTerminalAction = (action: TerminalActionSpec, nodeId?: number): void => {
     if (action.id === 'warp') {
-      closeOverlay(false);
+      closeOverlay(false, false);
+      pendingStepTargetZ = null;
+      hud.setHoverInfo(null);
+      syncHashForChamber('monolith');
       triggerSonarPulse();
       canvas.flyTo({ x: 0, y: 0, z: 0 }, { duration: reducedMotion ? 0 : 1400 });
       hud.setActiveChamberByZ(0);
@@ -1453,7 +1492,7 @@ async function bootstrap(): Promise<void> {
 
     openDetailOverlay({
       nodeId: nodeId ?? null,
-      kicker: `CHAMBER 05 // TERMINAL // ${action.sublabel}`,
+      kicker: `CHAMBER 08 // TERMINAL // ${action.sublabel}`,
       title: action.label,
       summary: action.summary,
       metrics: [
@@ -1664,6 +1703,25 @@ async function bootstrap(): Promise<void> {
       canvas.flyTo({ x: 0, y: 0, z: nextZ }, { duration: reducedMotion ? 0 : 180 });
     }
   });
+
+  const handleHashNavigation = (instant = false): void => {
+    const wp = resolveWaypointByHash(window.location.hash);
+    if (wp) {
+      jumpToChamber(wp.z, { updateHash: false, instant });
+    }
+  };
+
+  window.addEventListener('hashchange', () => {
+    handleHashNavigation(false);
+  });
+  window.addEventListener('popstate', () => {
+    handleHashNavigation(false);
+  });
+
+  const initialWp = resolveWaypointByHash(window.location.hash);
+  if (initialWp && initialWp.z !== 0) {
+    jumpToChamber(initialWp.z, { updateHash: false, instant: true });
+  }
 }
 
 void bootstrap();

@@ -196,7 +196,8 @@ impl Scene {
         let ex = camera.effective_x();
         let ey = camera.effective_y();
         let ez_rel = camera.eye_z_rel();
-        let f_len = 1.0 / (camera.current_fov_rad * 0.5).tan();
+        let fov = camera.effective_fov_rad(aspect);
+        let f_len = 1.0 / (fov * 0.5).tan();
         let sx = f_len / aspect.max(1e-4);
         let sy = f_len;
 

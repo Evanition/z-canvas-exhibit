@@ -436,42 +436,42 @@ export function renderWebGPUFallback(
       </section>
 
       <section class="fallback-section">
-        <h2>Catoptric Anamorphosis Optics Lab (Z = -1050)</h2>
+        <h2>Chamber 2 — Catoptric Anamorphosis Optics Lab (Z = -1050)</h2>
         <p>${escapeHtml(CATOPTRIC_SPHERICAL_SUMMARY.summary)}</p>
         <div class="fallback-grid">${opticsFallbackHtml}</div>
       </section>
 
       <section class="fallback-section">
-        <h2>Chamber 2 — Chronological Core Sample (Z = -1500 to -2500)</h2>
+        <h2>Chamber 3 — Chronological Core Sample (Z = -1500 to -2500)</h2>
         <div class="fallback-grid">${milestonesHtml}</div>
       </section>
 
       <section class="fallback-section">
-        <h2>4D Hyperspace Gallery (Z = -3100)</h2>
+        <h2>Chamber 4 — 4D Hyperspace Gallery (Z = -3100)</h2>
         <p>${escapeHtml(HYPERSPACE_24CELL_SUMMARY.summary)}</p>
         <div class="fallback-grid">${hyperspaceFallbackHtml}</div>
       </section>
 
       <section class="fallback-section">
-        <h2>Chamber 3 — The Exploded Blueprint (Z = -4200)</h2>
+        <h2>Chamber 5 — The Exploded Blueprint (Z = -4200)</h2>
         <p>${escapeHtml(getWaypoint('blueprint').summary)}</p>
         ${layersHtml}
       </section>
 
       <section class="fallback-section">
-        <h2>Non-Euclidean &amp; Illusion Lab (Z = -5900)</h2>
+        <h2>Chamber 6 — Non-Euclidean &amp; Illusion Lab (Z = -5900)</h2>
         <p>${escapeHtml(NON_EUC_PAPERS_SUMMARY.hatSummary)}</p>
         <p>${escapeHtml(NON_EUC_PAPERS_SUMMARY.thurstonSummary)}</p>
         <div class="fallback-grid">${nonEucFallbackHtml}</div>
       </section>
 
       <section class="fallback-section">
-        <h2>Chamber 4 — 10,080-Node Archive Highlights (Z = -6000 to -7800)</h2>
+        <h2>Chamber 7 — 10,080-Node Archive Highlights (Z = -6000 to -7800)</h2>
         <div class="fallback-grid">${archiveHtml}</div>
       </section>
 
       <section class="fallback-section">
-        <h2>Chamber 5 — Kinetic Terminal (Z = -8800)</h2>
+        <h2>Chamber 8 — Kinetic Terminal (Z = -8800)</h2>
         <div class="fallback-actions">${terminalHtml}</div>
       </section>
     </main>

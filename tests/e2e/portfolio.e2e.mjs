@@ -254,8 +254,21 @@ async function main() {
     await page.screenshot({ path: monolithShot });
     console.log(`[e2e] Captured ${monolithShot}`);
 
-    // Synthetic wheel events -> assert cameraZ advances inward (< 0) & visibleNodes updates
+    // Strict upward scroll clamp at Z = 0 (extreme upward spikes must never go positive or wrap)
     await page.mouse.move(640, 400);
+    await page.mouse.wheel(0, -200);
+    await page.waitForTimeout(80);
+    await page.mouse.wheel(0, -15000);
+    await page.waitForTimeout(350);
+    const postUpClamp = await readTelemetry(page);
+    console.log(`[e2e] Post-upward-wheel clamp telemetry: Z=${postUpClamp.cameraZ}`);
+    if (!(postUpClamp.cameraZ <= 0.5 && postUpClamp.cameraZ >= -5.0)) {
+      throw new Error(
+        `Expected strict upward clamp at Z=0 ([-5.0, 0.5]), got ${postUpClamp.cameraZ}`
+      );
+    }
+
+    // Synthetic wheel events -> assert cameraZ advances inward (< 0) & visibleNodes updates
     for (let i = 0; i < 8; i++) {
       await page.mouse.wheel(0, 180);
       await page.waitForTimeout(45);
@@ -448,27 +461,43 @@ async function main() {
     }
     console.log('[e2e] Theme Invert [I] toggle verified: paper -> phosphor -> paper');
 
-    // Keyboard shortcuts: keys 1-5 jump to chambers, W/S step cameraZ
+    // Canonical 1-8 keyboard shortcuts + URL hash routing + browser Back history
     await page.evaluate(() => {
       if (document.activeElement instanceof HTMLElement) {
         document.activeElement.blur();
       }
     });
     const keyJumps = [
-      { key: '6', targetZ: -1050 },
-      { key: '7', targetZ: -3100 },
-      { key: '8', targetZ: -5900 },
-      { key: '3', targetZ: -4200 },
-      { key: '2', targetZ: -2000 },
-      { key: '4', targetZ: -6800 },
-      { key: '5', targetZ: -8800 },
-      { key: '1', targetZ: 0 },
+      { key: '2', id: 'optics', targetZ: -1050 },
+      { key: '3', id: 'strata', targetZ: -2000 },
+      { key: '4', id: 'hyperspace', targetZ: -3100 },
+      { key: '5', id: 'blueprint', targetZ: -4200 },
+      { key: '6', id: 'noneuc', targetZ: -5900 },
+      { key: '7', id: 'archive', targetZ: -6800 },
+      { key: '8', id: 'terminal', targetZ: -8800 },
+      { key: '1', id: 'monolith', targetZ: 0 },
     ];
     for (const kj of keyJumps) {
       await page.keyboard.press(kj.key);
       const stats = await waitForCameraConverge(page, kj.targetZ, 30, 8000);
-      console.log(`[e2e] Key '${kj.key}' converged to Z=${stats.cameraZ} (target ${kj.targetZ})`);
+      const hash = await page.evaluate(() => window.location.hash);
+      const expectedHash = `#chamber-${kj.id}`;
+      if (hash !== expectedHash) {
+        throw new Error(`Expected hash "${expectedHash}" after key '${kj.key}', got "${hash}"`);
+      }
+      console.log(`[e2e] Key '${kj.key}' converged to Z=${stats.cameraZ} (hash=${hash})`);
     }
+
+    // Browser Back navigation from Monolith (#chamber-monolith) -> Terminal (#chamber-terminal)
+    await page.goBack();
+    const backStats = await waitForCameraConverge(page, -8800, 30, 8000);
+    const backHash = await page.evaluate(() => window.location.hash);
+    if (backHash !== '#chamber-terminal') {
+      throw new Error(`Expected goBack() hash "#chamber-terminal", got "${backHash}"`);
+    }
+    console.log(`[e2e] Browser goBack() verified: Z=${backStats.cameraZ}, hash=${backHash}`);
+    await page.keyboard.press('1');
+    await waitForCameraConverge(page, 0, 30, 8000);
 
     await page.keyboard.press('w');
     await page.waitForTimeout(100);
@@ -489,7 +518,7 @@ async function main() {
     console.log(`[e2e] Keyboard W/S stepping verified: after W=${postW.cameraZ}, after S=${postS.cameraZ}`);
 
     // Detail overlay open & close via Escape and [data-overlay-close]
-    await page.keyboard.press('3');
+    await page.keyboard.press('5');
     await waitForCameraConverge(page, -4200, 30, 8000);
 
     await page.locator('[data-a11y-subsystem="sub-worker-pump"]').evaluate((el) => el.click());
@@ -574,11 +603,11 @@ async function main() {
     if (Math.abs(rmSnapTelemetry.cameraZ - -6800) > 30) {
       throw new Error(`Expected instant snap to Z=-6800 under reduced-motion, got Z=${rmSnapTelemetry.cameraZ}`);
     }
-    if (!rmStageArchive.includes('CHAMBER 4')) {
-      throw new Error(`Expected reduced-motion stage to update to CHAMBER 4, got "${rmStageArchive}"`);
+    if (!rmStageArchive.includes('CHAMBER 7')) {
+      throw new Error(`Expected reduced-motion stage to update to CHAMBER 7, got "${rmStageArchive}"`);
     }
 
-    // Verify sr-only accessibility mirror elements are focusable via focus() and Tab
+    // Verify sr-only accessibility mirror elements are focusable and bounded inside viewport
     const a11yCheck = await rmPage.evaluate(() => {
       const mirror = document.querySelector('#a11y-root .sr-only-focusable');
       const chamberBtn = document.querySelector('[data-a11y-chamber="blueprint"]');
@@ -591,11 +620,19 @@ async function main() {
       chamberBtn.focus();
       const chamberBtnFocused = document.activeElement === chamberBtn;
       const rect = chamberBtn.getBoundingClientRect();
+      const drawerRect = mirror.getBoundingClientRect();
       return {
-        ok: mirrorFocused && chamberBtnFocused && rect.width > 0 && rect.height > 0,
+        ok:
+          mirrorFocused &&
+          chamberBtnFocused &&
+          rect.width > 0 &&
+          rect.height > 0 &&
+          drawerRect.x >= 0 &&
+          drawerRect.width <= 380,
         mirrorFocused,
         chamberBtnFocused,
         rect: { width: rect.width, height: rect.height },
+        drawerRect: { x: drawerRect.x, y: drawerRect.y, width: drawerRect.width, height: drawerRect.height },
       };
     });
     console.log('[e2e] sr-only focus() check:', JSON.stringify(a11yCheck));
@@ -664,6 +701,41 @@ async function main() {
     }
 
     await fallbackContext.close();
+
+    // =========================================================================
+    // 4. Mobile 390x844 Viewport & Deep-Link (#chamber-terminal) Run
+    // =========================================================================
+    const mobileContext = await browser.newContext({
+      viewport: { width: 390, height: 844 },
+      hasTouch: true,
+      isMobile: true,
+    });
+    const mobilePage = await mobileContext.newPage();
+    attachErrorListeners(mobilePage, 'mobile-390x844', errors);
+
+    await mobilePage.goto(`${PREVIEW_URL}#chamber-terminal`, {
+      waitUntil: 'networkidle',
+      timeout: 25_000,
+    });
+    const mobileStats = await waitForCameraConverge(mobilePage, -8800, 35, 10_000);
+    const mobileLayout = await mobilePage.evaluate(() => ({
+      scrollWidth: document.documentElement.scrollWidth,
+      innerWidth: window.innerWidth,
+      hash: window.location.hash,
+    }));
+    console.log(
+      `[e2e] Mobile 390x844 Terminal: Z=${mobileStats.cameraZ}, visible/total=${mobileStats.visibleNodes}/${mobileStats.totalNodes}, layout=${JSON.stringify(mobileLayout)}`
+    );
+    if (mobileLayout.scrollWidth > 390) {
+      throw new Error(
+        `Expected mobile scrollWidth <= 390, got ${mobileLayout.scrollWidth}`
+      );
+    }
+    const mobileShot = path.join(SCREENSHOT_DIR, 'mobile-terminal.png');
+    await mobilePage.screenshot({ path: mobileShot });
+    console.log(`[e2e] Captured ${mobileShot}`);
+
+    await mobileContext.close();
 
     if (errors.consoleErrors.length > 0 || errors.webgpuWarnings.length > 0 || errors.pageErrors.length > 0) {
       console.error('[e2e] Console errors:', errors.consoleErrors);

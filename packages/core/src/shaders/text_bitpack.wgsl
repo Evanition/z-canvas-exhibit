@@ -58,7 +58,7 @@ fn apply_thurston_metric(world_pos: vec3<f32>) -> vec3<f32> {
     let dy = world_pos.y - camera.camera_pos.y;
 
     if (metric_mode < 1.5) {
-        let kd = clamp(depth * 0.00048, 0.0, 1.8);
+        let kd = clamp(depth * 0.00105, 0.0, 2.3);
         let radial_scale = select(1.0, sinh(kd) / kd, kd > 0.001);
         return vec3<f32>(
             camera.camera_pos.x + dx * radial_scale,
@@ -67,11 +67,11 @@ fn apply_thurston_metric(world_pos: vec3<f32>) -> vec3<f32> {
         );
     }
 
-    let twist = depth * 0.00045;
+    let twist = depth * 0.00125;
     let c = cos(twist);
     let s = sin(twist);
     let rx = dx * c - dy * s;
-    let ry = dx * s + dy * c + clamp(dx * depth * 0.00012, -220.0, 220.0);
+    let ry = dx * s + dy * c + clamp(dx * depth * 0.00032, -320.0, 320.0);
     return vec3<f32>(
         camera.camera_pos.x + rx,
         camera.camera_pos.y + ry,
@@ -173,9 +173,10 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
 
     var mask = BITPACK_FONT_64[min(in.char_index, 63u)];
 
-    let norm_dist = clamp(abs(in.glyph_z - camera.camera_pos.z) / 1400.0, 0.0, 1.0);
+    let dist_z = abs(in.glyph_z - camera.camera_pos.z);
+    let norm_dist = clamp(dist_z / 1400.0, 0.0, 1.0);
     let decrypt_threshold = bitcast<f32>(in.decrypt_threshold_bits);
-    let is_encrypted = norm_dist > decrypt_threshold;
+    let is_encrypted = (dist_z > 620.0) && (norm_dist > decrypt_threshold);
 
     // Z-space LiDAR shockwave shimmer & luminosity flash
     let pulse_dist = abs(abs(in.glyph_z - fx.pulse_params.x) - fx.pulse_params.y);
@@ -214,6 +215,12 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         let luma = dot(glyph_rgb, vec3<f32>(0.299, 0.587, 0.114));
         let is_dark_ink = 1.0 - smoothstep(0.18, 0.32, luma);
         glyph_rgb = mix(glyph_rgb, vec3<f32>(0.92, 0.98, 1.05) * 1.45, is_dark_ink);
+    } else {
+        let max_c = max(glyph_rgb.r, max(glyph_rgb.g, glyph_rgb.b));
+        let min_c = min(glyph_rgb.r, min(glyph_rgb.g, glyph_rgb.b));
+        if ((max_c - min_c) < 0.35) {
+            glyph_rgb = vec3<f32>(0.067, 0.067, 0.067);
+        }
     }
     if (is_encrypted) {
         let enc_tint = select(vec3<f32>(1.0, 0.231, 0.0), vec3<f32>(0.42, 1.15, 1.32), theme_invert > 0.5);
@@ -241,7 +248,7 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     let bayer = (f32(b_idx) + 0.5) / 64.0;
     let ign = fract(52.9829189 * fract(dot(floor(in.clip_pos.xy), vec2<f32>(0.06711056, 0.00583715))));
     let dither = mix(bayer, ign, 0.35);
-    if (depth_vis < dither) {
+    if (dist_z >= 620.0 && depth_vis < dither) {
         discard;
     }
 

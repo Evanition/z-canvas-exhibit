@@ -122,7 +122,7 @@ impl Default for FxUniform {
         Self {
             pulse_params: [0.0; 4],
             fx_flags: [0.0; 4],
-            instrument_params: [0.0, 1.0, 0.0, 38.0_f32.to_radians()],
+            instrument_params: [0.0, 1.0, 0.0, 46.0_f32.to_radians()],
         }
     }
 }

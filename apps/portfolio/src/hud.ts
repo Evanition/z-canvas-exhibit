@@ -28,6 +28,7 @@ export interface HudOptions {
 export interface HudController {
   updateStats: (stats: CanvasStats) => void;
   setHoverTelemetry: (info: HoverTelemetry | null) => void;
+  setHoverInfo: (info: HoverTelemetry | null) => void;
   setActiveChamberByZ: (z: number) => void;
   getScatterEnabled: () => boolean;
   setVortexEnabled: (enabled: boolean) => void;
@@ -68,6 +69,13 @@ export function createHud(
   let audioEnabled = options.initialAudioEnabled ?? false;
   let themeMode: ThemeMode = options.initialThemeMode ?? 'paper';
   let pulseFlashTimer: number | null = null;
+  const isTouchCoarse =
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(pointer: coarse)').matches;
+  const standbyHoverTitle = isTouchCoarse
+    ? 'Tap a Blueprint or Archive Node'
+    : 'Hover a Blueprint or Archive Node';
 
   const waypointButtonsHtml = WAYPOINTS.map(
     (wp, idx) =>
@@ -164,7 +172,7 @@ export function createHud(
           <span data-hover-kicker>NODE TELEMETRY // STANDBY</span>
           <span data-hover-id>--</span>
         </div>
-        <div class="hud-hover-title" data-hover-title>Hover a Blueprint or Archive Node</div>
+        <div class="hud-hover-title" data-hover-title>${standbyHoverTitle}</div>
         <div class="hud-hover-meta" data-hover-meta>10,080+ interactive nodes indexed across Z = 0 to -9000</div>
       </div>
     </div>
@@ -276,6 +284,20 @@ export function createHud(
     }
   };
 
+  const setHoverTelemetry = (info: HoverTelemetry | null): void => {
+    if (!info) {
+      hoverKickerEl.textContent = 'NODE TELEMETRY // STANDBY';
+      hoverIdEl.textContent = '--';
+      hoverTitleEl.textContent = standbyHoverTitle;
+      hoverMetaEl.textContent = '10,080+ interactive nodes indexed across Z = 0 to -9000';
+      return;
+    }
+    hoverKickerEl.textContent = info.kicker;
+    hoverIdEl.textContent = `#${info.nodeId}`;
+    hoverTitleEl.textContent = info.title;
+    hoverMetaEl.textContent = info.meta;
+  };
+
   return {
     updateStats(stats: CanvasStats): void {
       zEl.textContent = `Z: ${stats.cameraZ.toFixed(1)}`;
@@ -286,19 +308,8 @@ export function createHud(
       nodesEl.dataset.totalNodes = String(stats.nodeCount);
       setActiveChamberByZ(stats.cameraZ);
     },
-    setHoverTelemetry(info: HoverTelemetry | null): void {
-      if (!info) {
-        hoverKickerEl.textContent = 'NODE TELEMETRY // STANDBY';
-        hoverIdEl.textContent = '--';
-        hoverTitleEl.textContent = 'Hover a Blueprint or Archive Node';
-        hoverMetaEl.textContent = '10,080+ interactive nodes indexed across Z = 0 to -9000';
-        return;
-      }
-      hoverKickerEl.textContent = info.kicker;
-      hoverIdEl.textContent = `#${info.nodeId}`;
-      hoverTitleEl.textContent = info.title;
-      hoverMetaEl.textContent = info.meta;
-    },
+    setHoverTelemetry,
+    setHoverInfo: setHoverTelemetry,
     setActiveChamberByZ,
     getScatterEnabled: () => scatterEnabled,
     setVortexEnabled: syncVortexButton,

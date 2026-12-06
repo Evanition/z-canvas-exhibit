@@ -38,7 +38,7 @@ fn apply_thurston_metric(world_pos: vec3<f32>) -> vec3<f32> {
     let dy = world_pos.y - camera.camera_pos.y;
 
     if (metric_mode < 1.5) {
-        let kd = clamp(depth * 0.00048, 0.0, 1.8);
+        let kd = clamp(depth * 0.00105, 0.0, 2.3);
         let radial_scale = select(1.0, sinh(kd) / kd, kd > 0.001);
         return vec3<f32>(
             camera.camera_pos.x + dx * radial_scale,
@@ -47,11 +47,11 @@ fn apply_thurston_metric(world_pos: vec3<f32>) -> vec3<f32> {
         );
     }
 
-    let twist = depth * 0.00045;
+    let twist = depth * 0.00125;
     let c = cos(twist);
     let s = sin(twist);
     let rx = dx * c - dy * s;
-    let ry = dx * s + dy * c + clamp(dx * depth * 0.00012, -220.0, 220.0);
+    let ry = dx * s + dy * c + clamp(dx * depth * 0.00032, -320.0, 320.0);
     return vec3<f32>(
         camera.camera_pos.x + rx,
         camera.camera_pos.y + ry,
