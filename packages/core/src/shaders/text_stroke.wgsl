@@ -193,7 +193,7 @@ fn vs_main(
     let scr_offset = t_dir * (cap_sign * cap_pad) + n_dir * (side_sign * side_pad);
     let clip_offset = scr_offset * (2.0 / viewport) * base_clip.w;
 
-    // Edge-only velocity chromatic aberration (zero at rest |scroll_vel| < 60.0)
+    // Edge-only velocity chromatic aberration (zero at rest |scroll_vel| < 80.0)
     var stroke_rgb = stroke.color.rgb;
     let theme_invert = fx.instrument_params.x;
     if (theme_invert > 0.5) {
@@ -207,7 +207,7 @@ fn vs_main(
         stroke_rgb = stroke_rgb * 1.12;
     }
     let chroma_strength = clamp(fx.fx_flags.y, 0.0, 2.0);
-    let vel_t = smoothstep(60.0, 1800.0, abs(scroll_vel));
+    let vel_t = smoothstep(80.0, 1800.0, abs(scroll_vel));
     let ndc_mid = 0.5 * (ndc0 + ndc1);
     let edge_w = smoothstep(0.35, 1.05, length(ndc_mid));
     let chroma_shift = chroma_strength * vel_t * edge_w;

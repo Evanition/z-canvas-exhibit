@@ -256,8 +256,8 @@ async function main() {
     }
     console.log(`[e2e] Resume.pdf verified: HTTP ${resumeRes.status()}`);
 
-    // Screenshot 1: Monolith (Z = 0)
-    const monolithShot = path.join(SCREENSHOT_DIR, 'monolith.png');
+    // Screenshot 1: Monolith Paper Idle (Z = 0, drawer closed)
+    const monolithShot = path.join(SCREENSHOT_DIR, 'monolith-paper-idle.png');
     await page.screenshot({ path: monolithShot });
     console.log(`[e2e] Captured ${monolithShot}`);
 
@@ -324,6 +324,23 @@ async function main() {
         console.log(`[e2e] Captured ${shotPath}`);
       }
     }
+
+    // Inspector drawer toggle: starts closed by default, opens to reveal FX controls
+    const drawerToggle = page.locator('[data-hud-drawer-toggle]');
+    const drawerPanel = page.locator('[data-hud-drawer]');
+    const drawerInitialExpanded = await drawerToggle.getAttribute('aria-expanded');
+    if (drawerInitialExpanded !== 'false' || (await drawerPanel.isVisible())) {
+      throw new Error(
+        `Expected Inspector drawer closed by default, got aria-expanded="${drawerInitialExpanded}", visible=${await drawerPanel.isVisible()}`
+      );
+    }
+    await drawerToggle.click();
+    await drawerPanel.waitFor({ state: 'visible', timeout: 3000 });
+    const drawerOpenedExpanded = await drawerToggle.getAttribute('aria-expanded');
+    if (drawerOpenedExpanded !== 'true') {
+      throw new Error(`Expected Inspector drawer aria-expanded="true" after click, got "${drawerOpenedExpanded}"`);
+    }
+    console.log('[e2e] Inspector drawer verified: closed by default -> opened via [data-hud-drawer-toggle]');
 
     // Anamorphic Scatter toggle assertions
     const scatterBtn = page.locator('[data-testid="scatter-toggle"]');
@@ -464,6 +481,23 @@ async function main() {
       throw new Error(`Expected theme restored to "paper" after second click, got "${themeRestored}"`);
     }
     console.log('[e2e] Theme Invert [I] toggle verified: paper -> phosphor -> paper');
+
+    // Close Inspector drawer cleanly before keyboard tests & capture Phosphor Idle at Z = 0
+    await drawerToggle.click();
+    await drawerPanel.waitFor({ state: 'hidden', timeout: 3000 });
+    console.log('[e2e] Inspector drawer closed cleanly');
+    await page.evaluate(() => {
+      if (document.activeElement instanceof HTMLElement) {
+        document.activeElement.blur();
+      }
+    });
+    await page.keyboard.press('i');
+    await page.waitForTimeout(450);
+    const phosphorShot = path.join(SCREENSHOT_DIR, 'monolith-phosphor-idle.png');
+    await page.screenshot({ path: phosphorShot });
+    console.log(`[e2e] Captured ${phosphorShot}`);
+    await page.keyboard.press('i');
+    await page.waitForTimeout(200);
 
     // Verify CYCLE 01 telemetry readout is visible
     const cycleEl = page.locator('[data-testid="cycle-value"]');

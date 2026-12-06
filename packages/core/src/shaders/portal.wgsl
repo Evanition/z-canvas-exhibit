@@ -67,6 +67,7 @@ struct MaskVsOut {
     @location(2) corner_radius: f32,
     @location(3) border_width: f32,
     @location(4) view_dist: f32,
+    @location(5) @interpolate(flat) flags: u32,
 };
 
 @vertex
@@ -95,6 +96,7 @@ fn vs_mask(
         out.corner_radius = 0.0;
         out.border_width = 0.0;
         out.view_dist = 0.0;
+        out.flags = 0u;
         return out;
     }
 
@@ -118,6 +120,7 @@ fn vs_mask(
     out.corner_radius = max(node.extra.z * scale, 0.0);
     out.border_width = max(node.extra.w * scale, 2.5);
     out.view_dist = clip_pos.w;
+    out.flags = flags;
     return out;
 }
 
@@ -140,9 +143,15 @@ fn fs_mask(in: MaskVsOut) -> @location(0) vec4<f32> {
     let bw = min(in.border_width, min(in.half_size.x, in.half_size.y));
     let border_mask = smoothstep(-bw - aa, -bw + aa, d);
     let orange = vec3<f32>(1.0, 0.231, 0.0) * select(1.0, 1.25, fx.instrument_params.x > 0.5);
+    let is_hovered = (in.flags & 4u) != 0u;
+    let is_selected = (in.flags & 8u) != 0u;
+    let energy = clamp(fx.fx_flags.z, 0.18, 1.0);
+    let isolation = clamp(fx.inspect_params.w, 0.0, 1.0);
+    let active_lift = max(smoothstep(0.18, 0.85, energy) * 0.45, select(0.0, 1.0, is_hovered || is_selected || isolation > 0.1));
+    let border_alpha = mix(0.48, 0.95, active_lift);
 
-    // Interior stays transparent (alpha 0.0) while writing StencilRef = 1; hairline frame draws #FF3B00
-    return vec4<f32>(orange, border_mask * outer_mask * 0.96);
+    // Interior stays transparent (alpha 0.0) while writing StencilRef = 1; hairline frame draws recessed #FF3B00
+    return vec4<f32>(orange, border_mask * outer_mask * border_alpha);
 }
 
 struct InteriorVsOut {
@@ -200,8 +209,11 @@ fn fs_interior(in: InteriorVsOut) -> @location(0) vec4<f32> {
 
     let cyan_hdr = vec3<f32>(0.28, 1.15, 1.45);
     let orange_hdr = vec3<f32>(1.25, 0.34, 0.04);
+    let energy = clamp(fx.fx_flags.z, 0.18, 1.0);
+    let isolation = clamp(fx.inspect_params.w, 0.0, 1.0);
+    let interior_lum = mix(0.52, 1.0, max(smoothstep(0.18, 0.85, energy), isolation));
 
-    var rgb = bg + cyan_hdr * (grid * 0.16 + rings * 0.45 + radial_ticks * 0.38);
-    rgb = rgb + mix(cyan_hdr, orange_hdr, 0.35 + 0.35 * sin(time + p.x * 3.0)) * (wave * 0.88);
+    var rgb = bg + cyan_hdr * (grid * 0.14 + rings * 0.40 + radial_ticks * 0.34) * interior_lum;
+    rgb = rgb + mix(cyan_hdr, orange_hdr, 0.35 + 0.35 * sin(time + p.x * 3.0)) * (wave * 0.82 * interior_lum);
     return vec4<f32>(rgb, 1.0);
 }

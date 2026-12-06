@@ -124,7 +124,7 @@ impl Default for FxUniform {
     fn default() -> Self {
         Self {
             pulse_params: [0.0; 4],
-            fx_flags: [0.0; 4],
+            fx_flags: [0.0, 0.75, 0.18, 0.0],
             instrument_params: [0.0, 1.0, 0.0, 46.0_f32.to_radians()],
             inspect_params: [0.0; 4],
         }

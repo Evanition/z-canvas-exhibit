@@ -37,6 +37,8 @@ export interface HudController {
   setAudioEnabled: (enabled: boolean) => void;
   setThemeMode: (mode: ThemeMode) => void;
   setCycleCount: (cycle: number) => void;
+  setDrawerOpen: (open: boolean) => void;
+  toggleDrawer: () => boolean;
   flashPulseIndicator: () => void;
 }
 
@@ -70,7 +72,9 @@ export function createHud(
   let metricMode: MetricMode = options.initialMetricMode ?? 'euclidean';
   let audioEnabled = options.initialAudioEnabled ?? false;
   let themeMode: ThemeMode = options.initialThemeMode ?? 'paper';
+  let drawerOpen = false;
   let pulseFlashTimer: number | null = null;
+
   const isTouchCoarse =
     typeof window !== 'undefined' &&
     typeof window.matchMedia === 'function' &&
@@ -101,86 +105,114 @@ export function createHud(
 
   container.innerHTML = `
     <div class="hud-top">
-      <div class="hud-brand">
-        <span class="hud-brand-eyebrow">ML &amp; SYSTEMS · UPENN</span>
+      <div class="hud-identity-bar" role="status" aria-label="Portfolio Identity and Depth">
         <span class="hud-brand-title">Dewayne Barnes // Z-Canvas</span>
+        <span class="hud-divider" aria-hidden="true"></span>
+        <span class="telemetry-value telemetry-value--accent" data-testid="hud-z-depth" data-hud-z data-camera-z="0.00">Z: 0.0</span>
+        <span class="hud-divider" aria-hidden="true"></span>
+        <span class="telemetry-value telemetry-value--cobalt" data-testid="cycle-value" data-hud-cycle>CYCLE 01</span>
       </div>
 
-      <div class="hud-telemetry" role="status" aria-label="Canvas Telemetry">
-        <div class="telemetry-cell">
-          <span class="telemetry-label">Depth</span>
-          <span class="telemetry-value telemetry-value--accent" data-testid="hud-z-depth" data-hud-z>Z: 0.0</span>
-        </div>
-        <div class="telemetry-cell">
-          <span class="telemetry-label">Frame Rate</span>
-          <span class="telemetry-value" data-testid="hud-fps" data-hud-fps>-- FPS</span>
-        </div>
-        <div class="telemetry-cell">
-          <span class="telemetry-label">Visible / Total</span>
-          <span
-            class="telemetry-value"
-            data-testid="hud-nodes"
-            data-hud-nodes
-            data-visible-nodes="0"
-            data-total-nodes="0"
-          >0 / 0</span>
-        </div>
-        <div class="telemetry-cell">
-          <span class="telemetry-label">Loop</span>
-          <span class="telemetry-value telemetry-value--cobalt" data-testid="cycle-value" data-hud-cycle>CYCLE 01</span>
-        </div>
-      </div>
+      <div class="hud-inspector-wrap">
+        <button
+          type="button"
+          class="hud-inspector-toggle"
+          data-hud-drawer-toggle
+          data-testid="inspector-toggle"
+          aria-expanded="false"
+          aria-controls="hud-inspector-drawer"
+          title="Open Inspector & FX Controls (H or /)"
+        >Inspector</button>
 
-      <div class="hud-controls">
-        <button
-          type="button"
-          class="hud-toggle-btn"
-          data-testid="scatter-toggle"
-          aria-pressed="true"
-        >Anamorphic Scatter: ON</button>
-        <button
-          type="button"
-          class="hud-toggle-btn"
-          data-testid="vortex-toggle"
-          data-fx-vortex
-          aria-pressed="${String(vortexEnabled)}"
-        >Vortex: ${vortexEnabled ? 'ON' : 'OFF'}</button>
-        <button
-          type="button"
-          class="hud-toggle-btn"
-          data-testid="metric-toggle"
-          data-fx-metric
-          aria-pressed="${String(metricMode !== 'euclidean')}"
-          title="Cycle Thurston Geometry Metric (M): Euclidean -> H3 -> Nil"
-        >${formatMetricLabel(metricMode)}</button>
-        <button
-          type="button"
-          class="hud-toggle-btn"
-          data-testid="audio-toggle"
-          data-fx-audio
-          aria-pressed="${String(audioEnabled)}"
-          title="Toggle Procedural AudioWorklet Synth (A)"
-        >Audio: ${audioEnabled ? 'ON' : 'OFF'}</button>
-        <button
-          type="button"
-          class="hud-toggle-btn"
-          data-testid="theme-toggle"
-          data-fx-theme
-          aria-pressed="${String(themeMode === 'phosphor')}"
-          title="Invert Paper / HDR Phosphor Theme (I)"
-        >Invert [I]</button>
-        <button
-          type="button"
-          class="hud-toggle-btn hud-action-btn"
-          data-testid="sonar-ping"
-          data-fx-pulse
-          title="Emit Z-Space LiDAR Sonar Pulse (Space)"
-        >Sonar Ping</button>
+        <aside
+          id="hud-inspector-drawer"
+          class="hud-drawer"
+          data-hud-drawer
+          aria-label="Spatial Engine Inspector and Controls"
+          hidden
+        >
+          <div class="hud-drawer-stats">
+            <div class="telemetry-cell">
+              <span class="telemetry-label">Frame Rate</span>
+              <span class="telemetry-value" data-testid="hud-fps" data-hud-fps>-- FPS</span>
+            </div>
+            <div class="telemetry-cell">
+              <span class="telemetry-label">Visible / Total Nodes</span>
+              <span
+                class="telemetry-value"
+                data-testid="hud-nodes"
+                data-hud-nodes
+                data-visible-nodes="0"
+                data-total-nodes="0"
+              >0 / 0</span>
+            </div>
+          </div>
+
+          <div class="hud-drawer-controls">
+            <button
+              type="button"
+              class="hud-toggle-btn"
+              data-testid="scatter-toggle"
+              aria-pressed="true"
+            >Anamorphic Scatter: ON</button>
+            <button
+              type="button"
+              class="hud-toggle-btn"
+              data-testid="vortex-toggle"
+              data-fx-vortex
+              aria-pressed="${String(vortexEnabled)}"
+            >Vortex: ${vortexEnabled ? 'ON' : 'OFF'}</button>
+            <button
+              type="button"
+              class="hud-toggle-btn"
+              data-testid="metric-toggle"
+              data-fx-metric
+              aria-pressed="${String(metricMode !== 'euclidean')}"
+              title="Cycle Thurston Geometry Metric (M): Euclidean -> H3 -> Nil"
+            >${formatMetricLabel(metricMode)}</button>
+            <button
+              type="button"
+              class="hud-toggle-btn"
+              data-testid="audio-toggle"
+              data-fx-audio
+              aria-pressed="${String(audioEnabled)}"
+              title="Toggle Procedural AudioWorklet Synth (A)"
+            >Audio: ${audioEnabled ? 'ON' : 'OFF'}</button>
+            <button
+              type="button"
+              class="hud-toggle-btn"
+              data-testid="theme-toggle"
+              data-fx-theme
+              aria-pressed="${String(themeMode === 'phosphor')}"
+              title="Invert Paper / HDR Phosphor Theme (I)"
+            >Invert [I]</button>
+            <button
+              type="button"
+              class="hud-toggle-btn hud-action-btn"
+              data-testid="sonar-ping"
+              data-fx-pulse
+              title="Emit Z-Space LiDAR Sonar Pulse (Space)"
+            >Sonar Ping</button>
+          </div>
+
+          <div class="hud-hover-card" data-testid="hud-hover-telemetry" data-hud-hover>
+            <div class="hud-hover-header">
+              <span data-hover-kicker>NODE TELEMETRY // STANDBY</span>
+              <span data-hover-id>--</span>
+            </div>
+            <div class="hud-hover-title" data-hover-title>${standbyHoverTitle}</div>
+            <div class="hud-hover-meta" data-hover-meta>10,080+ indexed nodes · Dewayne Barnes (UPenn CS '25)</div>
+          </div>
+
+          <div class="hud-drawer-hints" aria-hidden="true">
+            Scroll / W·S: Z · 1–5: Chambers · H or /: Inspector · I: Invert · M: Metric · A: Audio · Space: Ping
+          </div>
+        </aside>
       </div>
     </div>
 
     <div class="hud-bottom">
-      <div class="hud-bottom-left">
+      <div class="hud-bottom-dock">
         <div
           class="hud-z-scrubber"
           data-z-scrubber
@@ -215,21 +247,6 @@ export function createHud(
           ${waypointButtonsHtml}
         </nav>
       </div>
-
-      <div class="hud-bottom-right">
-        <div class="hud-hover-card" data-testid="hud-hover-telemetry" data-hud-hover>
-          <div class="hud-hover-header">
-            <span data-hover-kicker>NODE TELEMETRY // STANDBY</span>
-            <span data-hover-id>--</span>
-          </div>
-          <div class="hud-hover-title" data-hover-title>${standbyHoverTitle}</div>
-          <div class="hud-hover-meta" data-hover-meta>10,080+ indexed nodes · Dewayne Barnes (UPenn CS '25)</div>
-        </div>
-
-        <div class="hud-hints" aria-hidden="true">
-          Scroll / W·S / ↑·↓: Z · 1–5: Chambers · I: Invert · M: Metric · A: Audio · Space: Ping
-        </div>
-      </div>
     </div>
   `;
 
@@ -237,6 +254,8 @@ export function createHud(
   const fpsEl = container.querySelector<HTMLElement>('[data-hud-fps]')!;
   const nodesEl = container.querySelector<HTMLElement>('[data-hud-nodes]')!;
   const cycleEl = container.querySelector<HTMLElement>('[data-hud-cycle]')!;
+  const drawerToggleBtn = container.querySelector<HTMLButtonElement>('[data-hud-drawer-toggle]')!;
+  const drawerEl = container.querySelector<HTMLElement>('[data-hud-drawer]')!;
   const scrubberEl = container.querySelector<HTMLElement>('[data-z-scrubber]')!;
   const scrubberFrustumEl = container.querySelector<HTMLElement>('[data-scrubber-frustum]')!;
   const scrubberNeedleEl = container.querySelector<HTMLElement>('[data-scrubber-needle]')!;
@@ -253,6 +272,22 @@ export function createHud(
   const waypointBtns = Array.from(
     container.querySelectorAll<HTMLButtonElement>('[data-waypoint]')
   );
+
+  const setDrawerOpen = (open: boolean): void => {
+    drawerOpen = open;
+    drawerEl.hidden = !open;
+    drawerToggleBtn.setAttribute('aria-expanded', String(open));
+    drawerToggleBtn.classList.toggle('is-active', open);
+  };
+
+  const toggleDrawer = (): boolean => {
+    setDrawerOpen(!drawerOpen);
+    return drawerOpen;
+  };
+
+  drawerToggleBtn.addEventListener('click', () => {
+    toggleDrawer();
+  });
 
   for (const btn of waypointBtns) {
     btn.addEventListener('click', () => {
@@ -441,6 +476,8 @@ export function createHud(
       const padded = String(Math.max(1, Math.floor(cycle))).padStart(2, '0');
       cycleEl.textContent = `CYCLE ${padded}`;
     },
+    setDrawerOpen,
+    toggleDrawer,
     flashPulseIndicator,
   };
 }

@@ -239,7 +239,7 @@ impl Renderer {
 
         let initial_fx = FxUniform {
             pulse_params: [0.0, 0.0, 0.0, 0.85],
-            fx_flags: [0.0, 0.75, VORTEX_PARTICLE_COUNT as f32, 0.0],
+            fx_flags: [0.0, 0.75, 0.18, 0.0],
             instrument_params: [0.0, 1.0, 0.0, 38.0_f32.to_radians()],
             inspect_params: [0.0; 4],
         };
@@ -891,9 +891,7 @@ impl Renderer {
     pub fn update_fx(&mut self, fx: &FxUniform) {
         self.vortex_enabled = fx.fx_flags[0] > 0.5;
         let mut uploaded = *fx;
-        if uploaded.fx_flags[2] <= 0.0 {
-            uploaded.fx_flags[2] = VORTEX_PARTICLE_COUNT as f32;
-        }
+        uploaded.fx_flags[2] = uploaded.fx_flags[2].clamp(0.18, 1.0);
         self.queue
             .write_buffer(&self.fx_buffer, 0, bytemuck::bytes_of(&uploaded));
     }

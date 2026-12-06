@@ -46,13 +46,13 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     let uv = vec2<f32>(f32(gid.x), f32(gid.y)) / 63.0 * 2.0 - 1.0;
     let time = camera.planes_vel_time.w;
 
-    // Subtle continuous dual-emitter capillary waves
-    let e1 = vec2<f32>(0.42 * cos(time * 0.95), 0.42 * sin(time * 1.15));
-    let e2 = vec2<f32>(-0.38 * sin(time * 0.78), 0.36 * cos(time * 0.87));
+    // Subtle continuous dual-emitter capillary waves (serene at rest)
+    let e1 = vec2<f32>(0.42 * cos(time * 0.85), 0.42 * sin(time * 1.05));
+    let e2 = vec2<f32>(-0.38 * sin(time * 0.72), 0.36 * cos(time * 0.81));
     let d1 = length(uv - e1);
     let d2 = length(uv - e2);
-    vel = vel + sin(time * 5.2) * 0.018 * exp(-d1 * d1 * 90.0);
-    vel = vel + cos(time * 4.4) * 0.015 * exp(-d2 * d2 * 90.0);
+    vel = vel + sin(time * 4.2) * 0.010 * exp(-d1 * d1 * 65.0);
+    vel = vel + cos(time * 3.6) * 0.0085 * exp(-d2 * d2 * 65.0);
 
     // Cursor-wake ripples from pointer parallax (camera.camera_pos.xy) + hover state
     let ptr_uv = clamp(

@@ -47,8 +47,10 @@ fn vs_main(
     let seed = particle.vel_seed.w;
 
     let scroll_vel = abs(camera.planes_vel_time.z);
+    let energy = clamp(fx.fx_flags.z, 0.18, 1.0);
+    let motion_t = smoothstep(0.18, 0.85, energy);
     let warp_strength = clamp(fx.pulse_params.w, 0.0, 2.0);
-    let streak_time = 0.032 + clamp(scroll_vel / 2200.0, 0.0, 0.12) * (0.5 + 0.5 * warp_strength);
+    let streak_time = mix(0.014, 0.036, motion_t) + clamp(scroll_vel / 2200.0, 0.0, 0.12) * (0.4 + 0.6 * warp_strength);
 
     let p0 = p - vel * streak_time;
     let p1 = p + vel * streak_time + vec3<f32>(0.0, 0.0, -clamp(scroll_vel * 0.02 * warp_strength, 0.0, 75.0));
@@ -88,7 +90,7 @@ fn vs_main(
     let t_dir = select(vec2<f32>(1.0, 0.0), delta / seg_len, seg_len > 0.0001);
     let n_dir = vec2<f32>(-t_dir.y, t_dir.x);
 
-    let half_width_px = 1.0 + seed * 0.75;
+    let half_width_px = mix(0.65, 1.05, motion_t) + seed * mix(0.40, 0.75, motion_t);
     let aa_pad = 1.0;
     let total_half_px = half_width_px + aa_pad;
 
@@ -115,8 +117,11 @@ fn vs_main(
     let pulse_tint = select(vec3<f32>(1.0, 0.231, 0.0), vec3<f32>(0.75, 1.35, 1.55), theme_invert > 0.5);
     rgb = mix(rgb, pulse_tint, clamp(wave_glow, 0.0, 1.0));
     let life_pulse = 0.55 + 0.45 * sin(particle.pos_life.w * 6.2831853);
-    let base_alpha = select(0.42 * life_pulse, 0.54 * life_pulse, theme_invert > 0.5);
-    let alpha = clamp(base_alpha + wave_glow * 0.65, 0.14, 0.96);
+    let rest_alpha = select(0.15, 0.19, theme_invert > 0.5) * life_pulse;
+    let active_alpha = select(0.44, 0.58, theme_invert > 0.5) * life_pulse;
+    let vel_lift = clamp(scroll_vel / 1600.0, 0.0, 1.0);
+    let base_alpha = mix(rest_alpha, active_alpha, clamp(max(motion_t, vel_lift), 0.0, 1.0));
+    let alpha = clamp(base_alpha + wave_glow * 0.68, 0.08, 0.94);
 
     out.clip_pos = vec4<f32>(base_clip.xy + clip_offset, base_clip.z, base_clip.w);
     out.along_dist = endpoint * seg_len + cap_sign * total_half_px;

@@ -25,8 +25,7 @@ struct VortexParticle {
 @compute @workgroup_size(64)
 fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     let idx = gid.x;
-    let count = u32(max(fx.fx_flags.z, 0.0));
-    if (idx >= count || idx >= arrayLength(&particles)) {
+    if (idx >= arrayLength(&particles)) {
         return;
     }
 
@@ -51,9 +50,10 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
         -sin(fz_p - time) * sin(fx_p) - cos(fy_p + time) * cos(fz_p),
     );
 
+    let energy = clamp(fx.fx_flags.z, 0.18, 1.0);
     let rel_xy = p.xy - cam_xy;
     let swirl = vec3<f32>(-rel_xy.y, rel_xy.x, 0.0) * 0.14;
-    let vel_boost = 1.0 + clamp(abs(scroll_vel) / 1400.0, 0.0, 2.5);
+    let vel_boost = (0.55 + 0.65 * energy) + clamp(abs(scroll_vel) / 1400.0, 0.0, 2.2);
     var vel = curl * (95.0 * vel_boost) + swirl;
 
     // Gentle drift along Z when scrolling fast

@@ -199,8 +199,8 @@ async function bootstrap(): Promise<void> {
   canvas.setScatterStrength(1.0);
   canvas.setFxOptions({
     vortexEnabled,
-    chromaticStrength: 0.85,
-    warpStrength: 1.0,
+    chromaticStrength: 0.45,
+    warpStrength: 0.65,
     metricMode,
   });
 
@@ -224,8 +224,8 @@ async function bootstrap(): Promise<void> {
       z: -340,
       scale: 420,
       detail: 7,
-      thickness: 1.15,
-      color: [0.275, 0.271, 0.259, 0.56],
+      thickness: 0.85,
+      color: [0.275, 0.271, 0.259, 0.2],
       focalZ: 0,
       groupId: 1,
     });
@@ -239,7 +239,7 @@ async function bootstrap(): Promise<void> {
       height: 360,
       shaderKind: 'sdf-portal',
       interactive: false,
-      color: [0.067, 0.067, 0.067, 0.72],
+      color: [0.067, 0.067, 0.067, 0.62],
       chamberId: 1,
     });
 
@@ -265,10 +265,10 @@ async function bootstrap(): Promise<void> {
       });
     };
 
-    addCenteredAnamorphic(MONOLITH_COPY.eyebrow, 116, 14, [0.839, 0.184, 0.0, 0.98], 0.05);
-    addCenteredAnamorphic(MONOLITH_COPY.titleLine1, 44, 40, [0.067, 0.067, 0.067, 1.0], 0.04);
-    addCenteredAnamorphic(MONOLITH_COPY.titleLine2, -24, 34, [0.0, 0.267, 0.8, 0.98], 0.05);
-    addCenteredAnamorphic(MONOLITH_COPY.tagline, -98, 13, [0.275, 0.271, 0.259, 0.94], 0.04);
+    addCenteredAnamorphic(MONOLITH_COPY.eyebrow, 114, 13, [0.839, 0.184, 0.0, 0.98], 0.05);
+    addCenteredAnamorphic(MONOLITH_COPY.titleLine1, 42, 36, [0.067, 0.067, 0.067, 1.0], 0.04);
+    addCenteredAnamorphic(MONOLITH_COPY.titleLine2, -20, 29, [0.0, 0.267, 0.8, 0.98], 0.05);
+    addCenteredAnamorphic(MONOLITH_COPY.tagline, -90, 12, [0.275, 0.271, 0.259, 0.92], 0.04);
 
     // 56 sculptural wireframe shards spanning Z = +400 to Z = -600 around focalZ = 0
     const shardCount = 56;
@@ -289,8 +289,8 @@ async function bootstrap(): Promise<void> {
         x1: Math.cos(angle + 0.19) * rOuter,
         y1: Math.sin(angle + 0.19) * rOuter * 0.66,
         z1,
-        thickness: isAccent ? 2.1 : 1.3,
-        color: isAccent ? [0.839, 0.184, 0.0, 0.78] : [0.275, 0.271, 0.259, 0.45],
+        thickness: isAccent ? 1.05 : 0.82,
+        color: isAccent ? [0.839, 0.184, 0.0, 0.25] : [0.275, 0.271, 0.259, 0.18],
         focalZ: 0,
         scatterDz: dz,
         groupId: 1,
@@ -303,14 +303,14 @@ async function bootstrap(): Promise<void> {
   // =========================================================================
   {
     const header = 'EXPERIENCE STRATA // GOOGLE · WHARTON · PENN';
-    const headerW = estimateAnamorphicWidth(header, 13, 0.05);
+    const headerW = estimateAnamorphicWidth(header, 12, 0.05);
     canvas.addText({
       text: header,
       x: -headerW * 0.5,
-      y: 146,
+      y: 142,
       z: -2000,
       mode: 'anamorphic-stroke',
-      fontSize: 13,
+      fontSize: 12,
       color: [0.067, 0.067, 0.067, 0.95],
       focalZ: -2000,
       letterSpacing: 0.05,
@@ -325,8 +325,8 @@ async function bootstrap(): Promise<void> {
       z: -1920,
       scale: 185,
       detail: 6,
-      thickness: 1.1,
-      color: [0.0, 0.267, 0.8, 0.46],
+      thickness: 0.85,
+      color: [0.0, 0.267, 0.8, 0.24],
       focalZ: -2000,
       groupId: 2,
     });
@@ -337,8 +337,8 @@ async function bootstrap(): Promise<void> {
       z: -2160,
       scale: 175,
       detail: 6,
-      thickness: 1.1,
-      color: [0.839, 0.184, 0.0, 0.46],
+      thickness: 0.85,
+      color: [0.839, 0.184, 0.0, 0.24],
       focalZ: -2000,
       groupId: 2,
     });
@@ -352,7 +352,8 @@ async function bootstrap(): Promise<void> {
       height: 72,
       shaderKind: 'moire-reticle',
       interactive: false,
-      color: [0.067, 0.067, 0.067, 0.85],
+      borderWidth: 1.0,
+      color: [0.067, 0.067, 0.067, 0.42],
       chamberId: 2,
     });
     canvas.addNode({
@@ -363,7 +364,8 @@ async function bootstrap(): Promise<void> {
       height: 72,
       shaderKind: 'moire-reticle',
       interactive: false,
-      color: [0.839, 0.184, 0.0, 0.85],
+      borderWidth: 1.0,
+      color: [0.839, 0.184, 0.0, 0.42],
       chamberId: 2,
     });
 
@@ -375,9 +377,9 @@ async function bootstrap(): Promise<void> {
         exp.sides,
         exp.ringRadius,
         exp.z,
-        [0.275, 0.271, 0.259, 0.48],
+        [0.275, 0.271, 0.259, 0.22],
         2,
-        1.5
+        0.95
       );
       ringVertices.push(verts);
 
@@ -459,8 +461,8 @@ async function bootstrap(): Promise<void> {
           x1: v1.x,
           y1: v1.y,
           z1: e1.z,
-          thickness: 1.05,
-          color: [0.275, 0.271, 0.259, 0.36],
+          thickness: 0.85,
+          color: [0.275, 0.271, 0.259, 0.18],
           focalZ: -2000,
           groupId: 2,
         });
@@ -473,14 +475,14 @@ async function bootstrap(): Promise<void> {
   // =========================================================================
   {
     const header = 'PROJECTS // 3-TIER ARCHITECTURE PORTALS';
-    const headerW = estimateAnamorphicWidth(header, 13, 0.05);
+    const headerW = estimateAnamorphicWidth(header, 12, 0.05);
     canvas.addText({
       text: header,
       x: -headerW * 0.5,
-      y: 148,
+      y: 142,
       z: -4200,
       mode: 'anamorphic-stroke',
-      fontSize: 13,
+      fontSize: 12,
       color: [0.067, 0.067, 0.067, 0.96],
       focalZ: -4200,
       letterSpacing: 0.05,
@@ -590,8 +592,8 @@ async function bootstrap(): Promise<void> {
             x1,
             y1,
             z1: nextTier.z,
-            thickness: 1.15,
-            color: [0.275, 0.271, 0.259, 0.4],
+            thickness: 0.85,
+            color: [0.275, 0.271, 0.259, 0.22],
             focalZ: (tier.z + nextTier.z) * 0.5,
             groupId: 3,
           });
@@ -608,8 +610,8 @@ async function bootstrap(): Promise<void> {
             x1: toProj.x,
             y1: toProj.y,
             z1: nextTier.z,
-            thickness: 1.5,
-            color: [0.839, 0.184, 0.0, 0.62],
+            thickness: 1.05,
+            color: [0.839, 0.184, 0.0, 0.34],
             focalZ: (fromProj.z + toProj.z) * 0.5,
             groupId: 3,
           });
@@ -625,8 +627,8 @@ async function bootstrap(): Promise<void> {
       z: -4150,
       scale: 210,
       detail: 6,
-      thickness: 1.2,
-      color: [0.0, 0.267, 0.8, 0.44],
+      thickness: 0.95,
+      color: [0.0, 0.267, 0.8, 0.28],
       focalZ: -4200,
       groupId: 3,
     });
@@ -637,8 +639,8 @@ async function bootstrap(): Promise<void> {
       z: -4450,
       scale: 230,
       detail: 6,
-      thickness: 1.15,
-      color: [0.275, 0.271, 0.259, 0.42],
+      thickness: 0.95,
+      color: [0.275, 0.271, 0.259, 0.26],
       focalZ: -4450,
       groupId: 3,
     });
@@ -649,8 +651,8 @@ async function bootstrap(): Promise<void> {
       z: -4650,
       scale: 245,
       detail: 6,
-      thickness: 1.1,
-      color: [0.839, 0.184, 0.0, 0.36],
+      thickness: 0.9,
+      color: [0.839, 0.184, 0.0, 0.24],
       focalZ: -4650,
       groupId: 3,
     });
@@ -661,8 +663,8 @@ async function bootstrap(): Promise<void> {
       z: -4700,
       scale: 300,
       detail: 4,
-      thickness: 1.35,
-      color: [0.067, 0.067, 0.067, 0.48],
+      thickness: 1.0,
+      color: [0.067, 0.067, 0.067, 0.28],
       focalZ: -4700,
       groupId: 3,
     });
@@ -675,10 +677,10 @@ async function bootstrap(): Promise<void> {
       width: 96,
       height: 58,
       cornerRadius: 0,
-      borderWidth: 1.2,
+      borderWidth: 1.0,
       shaderKind: 'loop-blinn-bezier',
       interactive: false,
-      color: [0.0, 0.267, 0.8, 0.85],
+      color: [0.0, 0.267, 0.8, 0.52],
       chamberId: 3,
     });
     canvas.addNode({
@@ -688,10 +690,10 @@ async function bootstrap(): Promise<void> {
       width: 96,
       height: 58,
       cornerRadius: 0,
-      borderWidth: 1.2,
+      borderWidth: 1.0,
       shaderKind: 'loop-blinn-bezier',
       interactive: false,
-      color: [0.839, 0.184, 0.0, 0.85],
+      color: [0.839, 0.184, 0.0, 0.52],
       chamberId: 3,
     });
   }
@@ -701,14 +703,14 @@ async function bootstrap(): Promise<void> {
   // =========================================================================
   {
     const header = 'ARCHIVE // EXPERIMENTS & FIELD NOTES';
-    const headerW = estimateBitpackWidth(header, 13, 0.06);
+    const headerW = estimateBitpackWidth(header, 12.5, 0.06);
     canvas.addText({
       text: header,
       x: -headerW * 0.5,
-      y: 162,
+      y: 150,
       z: -6020,
       mode: 'bitpack-u32',
-      fontSize: 13,
+      fontSize: 12.5,
       color: [0.067, 0.067, 0.067, 0.94],
       focalZ: -6020,
       letterSpacing: 0.06,
@@ -768,8 +770,8 @@ async function bootstrap(): Promise<void> {
       z: -6900,
       scale: 280,
       detail: 1400,
-      thickness: 1.8,
-      color: [0.0, 0.267, 0.8, 0.85],
+      thickness: 1.15,
+      color: [0.0, 0.267, 0.8, 0.34],
       focalZ: -6800,
       groupId: 4,
     });
@@ -811,7 +813,7 @@ async function bootstrap(): Promise<void> {
     });
 
     // Architectural terminal console frame
-    buildPolygonRing(canvas, 8, 260, terminalZ, [0.275, 0.271, 0.259, 0.55], 5, 1.5);
+    buildPolygonRing(canvas, 8, 260, terminalZ, [0.275, 0.271, 0.259, 0.26], 5, 1.0);
 
     // Glowing Thomas Strange Attractor halo behind the command deck
     canvas.addProcedural({
@@ -821,8 +823,8 @@ async function bootstrap(): Promise<void> {
       z: -8960,
       scale: 240,
       detail: 1100,
-      thickness: 1.6,
-      color: [0.0, 0.267, 0.8, 0.72],
+      thickness: 1.05,
+      color: [0.0, 0.267, 0.8, 0.32],
       focalZ: -8800,
       groupId: 5,
     });
@@ -890,8 +892,8 @@ async function bootstrap(): Promise<void> {
           x1: cx,
           y1: cy,
           z1: zNext,
-          thickness: 1.0,
-          color: [0.275, 0.271, 0.259, 0.16],
+          thickness: 0.85,
+          color: [0.275, 0.271, 0.259, 0.085],
           focalZ: midZ,
           groupId: 9,
         });
@@ -908,8 +910,8 @@ async function bootstrap(): Promise<void> {
           x1: inwardX,
           y1: cy,
           z1: zTick,
-          thickness: 1.15,
-          color: [0.275, 0.271, 0.259, 0.26],
+          thickness: 0.9,
+          color: [0.275, 0.271, 0.259, 0.16],
           focalZ: zTick,
           groupId: 9,
         });
@@ -923,7 +925,7 @@ async function bootstrap(): Promise<void> {
         z: zTick,
         mode: 'bitpack-u32',
         fontSize: 8.2,
-        color: [0.275, 0.271, 0.259, 0.62],
+        color: [0.275, 0.271, 0.259, 0.44],
         focalZ: zTick,
         letterSpacing: 0.05,
         chamberId: 9,
@@ -1559,6 +1561,11 @@ async function bootstrap(): Promise<void> {
     }
 
     const keyLower = event.key.toLowerCase();
+    if (keyLower === 'h' || event.key === '/') {
+      event.preventDefault();
+      hud.toggleDrawer();
+      return;
+    }
     if (keyLower === 'i') {
       toggleThemeMode();
       return;

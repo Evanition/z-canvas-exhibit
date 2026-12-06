@@ -151,7 +151,14 @@ impl FxState {
         }
     }
 
-    pub fn to_uniform(&self, origin_shift: f64, detent_lock: f32, hover_active: bool, fov_rad: f32) -> FxUniform {
+    pub fn to_uniform(
+        &self,
+        origin_shift: f64,
+        detent_lock: f32,
+        hover_active: bool,
+        fov_rad: f32,
+        activity_energy: f32,
+    ) -> FxUniform {
         FxUniform {
             pulse_params: [
                 (self.pulse_origin_z - origin_shift) as f32,
@@ -162,7 +169,7 @@ impl FxState {
             fx_flags: [
                 if self.vortex_enabled { 1.0 } else { 0.0 },
                 self.chromatic_strength,
-                2048.0,
+                activity_energy.clamp(0.18, 1.0),
                 self.metric_mode as f32,
             ],
             instrument_params: [
@@ -191,6 +198,9 @@ pub struct EngineState {
     pub dpr: f32,
     pub bg_color: [f32; 4],
     pub smoothed_fps: f32,
+    pub activity_energy: f32,
+    ptr_ndc: [f32; 2],
+    last_ptr_ndc: [f32; 2],
     pointer_down_pos: Option<(f32, f32)>,
 }
 
@@ -213,8 +223,61 @@ impl EngineState {
             dpr: dpr.max(1.0),
             bg_color,
             smoothed_fps: 0.0,
+            activity_energy: 0.18,
+            ptr_ndc: [0.0, 0.0],
+            last_ptr_ndc: [0.0, 0.0],
             pointer_down_pos: None,
         }
+    }
+
+    /// Advance camera, FX, and damped activity energy envelope (`[0.18, 1.0]`).
+    /// Returns `true` if floating-origin shift updated.
+    pub fn step_frame(&mut self, dt_sec: f32) -> bool {
+        let shifted = self.camera.update(dt_sec);
+        if shifted {
+            self.scene.mark_all_dirty();
+        }
+        self.fx.update(dt_sec);
+
+        let dt = dt_sec.clamp(0.0, 0.1);
+        let scroll_ex = (self.camera.vel_z.abs() as f32 / 1400.0).clamp(0.0, 1.0);
+        let ptr_dx = self.ptr_ndc[0] - self.last_ptr_ndc[0];
+        let ptr_dy = self.ptr_ndc[1] - self.last_ptr_ndc[1];
+        let ptr_ex = (ptr_dx.hypot(ptr_dy) * 12.0).clamp(0.0, 0.65);
+        self.last_ptr_ndc = self.ptr_ndc;
+
+        let hover_ex = if self.scene.hovered_node_id.is_some() { 0.22 } else { 0.0 };
+        let inspect_ex = if self.fx.focus_isolation > 0.05
+            || self.fx.orbit_yaw.abs() > 0.01
+            || self.fx.orbit_pitch.abs() > 0.01
+        {
+            0.45
+        } else {
+            0.0
+        };
+        let pulse_ex = self.fx.pulse_intensity * 0.9;
+
+        let mut target_energy = (0.18 + scroll_ex + ptr_ex + hover_ex + inspect_ex + pulse_ex).clamp(0.18, 1.0);
+        if self.camera.reduced_motion {
+            target_energy = target_energy.min(0.22);
+        }
+
+        let rate = if target_energy > self.activity_energy { 9.0 } else { 1.6 };
+        let alpha = 1.0 - (-rate * dt).exp();
+        self.activity_energy =
+            (self.activity_energy + (target_energy - self.activity_energy) * alpha).clamp(0.18, 1.0);
+
+        shifted
+    }
+
+    pub fn current_fx_uniform(&self) -> FxUniform {
+        self.fx.to_uniform(
+            self.camera.origin_shift,
+            self.camera.detent_lock(),
+            self.scene.hovered_node_id.is_some(),
+            self.camera.current_fov_rad,
+            self.activity_energy,
+        )
     }
 
     pub fn pixel_dimensions(&self) -> (u32, u32) {
@@ -261,6 +324,7 @@ impl EngineState {
                 let x = data[1];
                 let y = data[2];
                 let (ndc_x, ndc_y) = self.screen_to_ndc(x, y);
+                self.ptr_ndc = [ndc_x, ndc_y];
                 self.camera.set_pointer_ndc(ndc_x, ndc_y);
                 let hit = self.scene.raycast(
                     &self.camera,
@@ -684,10 +748,7 @@ impl ZCanvasEngine {
     }
 
     pub fn render_frame(&mut self, dt_sec: f32) -> JsValue {
-        let shifted = self.state.camera.update(dt_sec);
-        if shifted {
-            self.state.scene.mark_all_dirty();
-        }
+        self.state.step_frame(dt_sec);
 
         let origin_shift = self.state.camera.origin_shift;
 
@@ -715,13 +776,7 @@ impl ZCanvasEngine {
         );
         self.renderer.update_camera(&uniform);
 
-        self.state.fx.update(dt_sec);
-        let fx_uniform = self.state.fx.to_uniform(
-            origin_shift,
-            self.state.camera.detent_lock(),
-            self.state.scene.hovered_node_id.is_some(),
-            self.state.camera.current_fov_rad,
-        );
+        let fx_uniform = self.state.current_fx_uniform();
         self.renderer.update_fx(&fx_uniform);
 
         let frame_stats = self.renderer.render();
@@ -985,9 +1040,11 @@ mod tests {
             engine.camera.detent_lock(),
             true,
             engine.camera.current_fov_rad,
+            0.64,
         );
         assert!((u.pulse_params[0] - (-3200.0)).abs() < 1e-3);
         assert_eq!(u.fx_flags[0], 1.0);
+        assert!((u.fx_flags[2] - 0.64).abs() < 1e-5);
         assert_eq!(u.fx_flags[3], 2.0);
         assert_eq!(u.instrument_params[0], 1.0);
         assert_eq!(u.instrument_params[1], 1.0);
@@ -1022,5 +1079,32 @@ mod tests {
             engine.process_packet(&pkt);
             assert!(engine.scene.strokes.len() > before);
         }
+    }
+
+    #[test]
+    fn activity_energy_rests_at_baseline_rises_on_motion_and_decays() {
+        let mut engine = EngineState::new(0.1, 50_000.0, [0.95, 0.94, 0.91, 1.0], 1280, 720, 1.0, false);
+        assert!((engine.activity_energy - 0.18).abs() < 1e-5);
+
+        // Resting stationary frames keep baseline ~0.18
+        for _ in 0..30 {
+            engine.step_frame(1.0 / 60.0);
+        }
+        assert!((engine.activity_energy - 0.18).abs() < 1e-3);
+
+        // Wheel scroll + Sonar Ping rapidly raise activity_energy
+        engine.process_packet(&[OP_WHEEL as f32, 0.0, 450.0, 0.0, 0.0, 640.0, 360.0]);
+        engine.process_packet(&[OP_TRIGGER_PULSE as f32, 0.0, 0.0]);
+        for _ in 0..10 {
+            engine.step_frame(1.0 / 60.0);
+        }
+        assert!(engine.activity_energy > 0.75);
+        assert!((engine.current_fx_uniform().fx_flags[2] - engine.activity_energy).abs() < 1e-6);
+
+        // Stationary decay returns smoothly back to ~0.18
+        for _ in 0..420 {
+            engine.step_frame(1.0 / 60.0);
+        }
+        assert!((engine.activity_energy - 0.18).abs() < 0.01);
     }
 }

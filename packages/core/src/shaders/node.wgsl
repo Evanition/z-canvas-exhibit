@@ -242,7 +242,7 @@ fn eval_ca_rule110(uv_01: vec2<f32>, time: f32, node_id: u32, accent: vec3<f32>)
     return vec4<f32>(rgb, alpha);
 }
 
-fn eval_sdf_portal(uv_aspect: vec2<f32>, parallax: vec2<f32>, time: f32, node_id: u32, accent: vec3<f32>) -> vec4<f32> {
+fn eval_sdf_portal(uv_aspect: vec2<f32>, parallax: vec2<f32>, time: f32, node_id: u32, accent: vec3<f32>, lift: f32) -> vec4<f32> {
     let seed_phase = f32(node_id % 17u) * 0.45;
     let orbit_yaw = fx.inspect_params.x;
     let orbit_pitch = fx.inspect_params.y;
@@ -280,13 +280,13 @@ fn eval_sdf_portal(uv_aspect: vec2<f32>, parallax: vec2<f32>, time: f32, node_id
         let graphite = vec3<f32>(0.14, 0.16, 0.20);
         let orange = vec3<f32>(0.839, 0.184, 0.0);
         let rim = mix(cobalt, orange, 0.25 + 0.25 * sin(time * 1.3 + p.y * 3.0));
-        let rgb = mix(graphite * (0.65 + 0.35 * key), rim, fresnel * 0.82);
-        return vec4<f32>(rgb, 0.26 + fresnel * 0.26);
+        let rgb = mix(graphite * (0.65 + 0.35 * key), rim, fresnel * mix(0.48, 0.82, lift));
+        return vec4<f32>(rgb, mix(0.18, 0.26, lift) + fresnel * mix(0.15, 0.26, lift));
     }
 
     let bg = vec3<f32>(0.02, 0.03, 0.07);
     let glow = exp(-max(min_d, 0.0) * 14.0);
-    var rgb = bg + mix(vec3<f32>(0.15, 0.82, 1.0), vec3<f32>(0.95, 0.28, 0.88), 0.4) * glow * 0.55;
+    var rgb = bg + mix(vec3<f32>(0.15, 0.82, 1.0), vec3<f32>(0.95, 0.28, 0.88), 0.4) * glow * mix(0.28, 0.55, lift);
 
     if (hit) {
         let p = ro + rd * t_ray;
@@ -296,8 +296,8 @@ fn eval_sdf_portal(uv_aspect: vec2<f32>, parallax: vec2<f32>, time: f32, node_id
         let cyan = vec3<f32>(0.22, 0.94, 1.0);
         let magenta = vec3<f32>(0.98, 0.32, 0.86);
         let rim = mix(cyan, magenta, 0.5 + 0.5 * sin(time * 1.3 + p.y * 3.0));
-        rgb = mix(accent * 0.25 + vec3<f32>(0.08, 0.14, 0.26) * key, rim * 1.25, fresnel);
-        rgb = rgb + rim * (0.25 * key);
+        rgb = mix(accent * 0.22 + vec3<f32>(0.08, 0.14, 0.26) * key, rim * mix(0.75, 1.25, lift), fresnel);
+        rgb = rgb + rim * (mix(0.14, 0.25, lift) * key);
     }
 
     return vec4<f32>(rgb, 0.95);
@@ -1039,6 +1039,7 @@ fn eval_looking_glass(
     cam_z: f32,
     time: f32,
     accent: vec3<f32>,
+    lift: f32,
 ) -> vec4<f32> {
     // Disney Research (CVPR 2025) frequency-aware dual-view perceptual anamorphosis
     let focus = 1.0 - smoothstep(140.0, 720.0, abs(cam_z - world_z_rel));
@@ -1079,11 +1080,11 @@ fn eval_looking_glass(
         + cyan * (iris_rings * 0.85)
         + vec3<f32>(1.0, 0.92, 0.65) * (slit * 0.92);
 
-    var rgb = mix(far_pattern, sigil, resolve);
-    rgb = rgb + vec3<f32>(0.45, 0.92, 1.0) * max(cross_mod, 0.0);
+    var rgb = mix(far_pattern, sigil, resolve) * mix(0.62, 1.0, lift);
+    rgb = rgb + vec3<f32>(0.45, 0.92, 1.0) * max(cross_mod, 0.0) * mix(0.55, 1.0, lift);
 
     // Refractive caustic lens ring
-    let caustic = exp(-abs(r_raw - lens_r) * 30.0) * (0.35 + 0.65 * focus);
+    let caustic = exp(-abs(r_raw - lens_r) * 30.0) * (0.35 + 0.65 * focus) * mix(0.45, 1.0, lift);
     rgb = rgb + mix(cyan, vec3<f32>(1.0, 0.88, 0.48), 0.4) * caustic;
 
     return vec4<f32>(rgb, 0.96);
@@ -1243,6 +1244,7 @@ fn eval_fluid_raytrace(
     time: f32,
     accent: vec3<f32>,
     theme_invert: f32,
+    lift: f32,
 ) -> vec4<f32> {
     let is_paper = theme_invert < 0.5;
     let orbit_yaw = fx.inspect_params.x;
@@ -1321,11 +1323,12 @@ fn eval_fluid_raytrace(
         let spec = pow(max(dot(n, normalize(key_dir - rd)), 0.0), 72.0);
         let hi_col = select(vec3<f32>(0.30, 0.96, 1.0), vec3<f32>(0.839, 0.184, 0.0), is_paper);
         let rim = pow(1.0 - max(dot(n, -rd), 0.0), 3.0);
-        rgb = mix(refr_col, refl_col, clamp(fresnel, 0.12, 0.94))
-            + hi_col * (spec * 0.95 + rim * 0.38);
+        let hi_lift = mix(0.50, 1.0, lift);
+        rgb = mix(refr_col, refl_col, clamp(fresnel, 0.12, 0.94)) * mix(0.68, 1.0, lift)
+            + hi_col * (spec * 0.95 + rim * 0.38) * hi_lift;
     } else if (t_wat > 0.0) {
         let p_wat = ro + rd * t_wat;
-        rgb = shade_fluid_surface(p_wat, rd, sphere_c, sphere_r, is_paper, accent);
+        rgb = shade_fluid_surface(p_wat, rd, sphere_c, sphere_r, is_paper, accent) * mix(0.68, 1.0, lift);
     } else {
         // Subtle horizon/ground drafting vignette around basin
         let grid_bg = abs(fract(uv_aspect * 4.0) - 0.5);
@@ -1375,6 +1378,12 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     let kind = (in.flags >> 4u) & 0xFu;
     let is_hovered = (in.flags & NODE_FLAG_HOVERED) != 0u;
     let is_selected = (in.flags & NODE_FLAG_SELECTED) != 0u;
+    let energy = clamp(fx.fx_flags.z, 0.18, 1.0);
+    let isolation = clamp(fx.inspect_params.w, 0.0, 1.0);
+    let lift = max(
+        mix(0.45, 1.0, smoothstep(0.18, 0.85, energy)),
+        select(0.0, 1.0, is_hovered || is_selected || isolation > 0.1),
+    );
 
     var base_rgb = in.color.rgb;
     var base_alpha = in.color.a;
@@ -1400,7 +1409,7 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         base_rgb = res.rgb;
         base_alpha = res.a;
     } else if (kind == NODE_KIND_SDF_PORTAL) {
-        let res = eval_sdf_portal(uv_aspect, in.parallax, camera.planes_vel_time.w, in.node_id, in.color.rgb);
+        let res = eval_sdf_portal(uv_aspect, in.parallax, camera.planes_vel_time.w, in.node_id, in.color.rgb, lift);
         base_rgb = res.rgb;
         base_alpha = res.a;
     } else if (kind == NODE_KIND_OSCILLOSCOPE) {
@@ -1436,11 +1445,11 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         base_rgb = res.rgb;
         base_alpha = res.a;
     } else if (kind == NODE_KIND_LOOKING_GLASS) {
-        let res = eval_looking_glass(uv_aspect, in.world_z_rel, camera.camera_pos.z, camera.planes_vel_time.w, in.color.rgb);
+        let res = eval_looking_glass(uv_aspect, in.world_z_rel, camera.camera_pos.z, camera.planes_vel_time.w, in.color.rgb, lift);
         base_rgb = res.rgb;
         base_alpha = res.a;
     } else if (kind == NODE_KIND_FLUID_RAYTRACE) {
-        let res = eval_fluid_raytrace(uv_aspect, in.parallax, camera.planes_vel_time.w, in.color.rgb, theme_invert);
+        let res = eval_fluid_raytrace(uv_aspect, in.parallax, camera.planes_vel_time.w, in.color.rgb, theme_invert, lift);
         base_rgb = res.rgb;
         base_alpha = res.a;
     }
@@ -1515,7 +1524,6 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     }
 
     // Z-layer focus isolation (fx.inspect_params.z = focus_z_rel, fx.inspect_params.w = isolation_strength)
-    let isolation = clamp(fx.inspect_params.w, 0.0, 1.0);
     if (isolation > 0.001) {
         let z_sep = smoothstep(90.0, 320.0, abs(in.world_z_rel - fx.inspect_params.z)) * isolation;
         let iso_luma = dot(shaded_rgb, vec3<f32>(0.299, 0.587, 0.114));

@@ -2,11 +2,11 @@
 :root[data-theme='paper'] {
   color-scheme: light;
   --bg-void: #F2EFE9;
-  --hud-surface: rgba(242, 239, 233, 0.88);
+  --hud-surface: rgba(242, 239, 233, 0.84);
   --bg-panel-solid: #ECE8DF;
   --bg-elevated: rgba(242, 239, 233, 0.97);
-  --hairline: rgba(17, 17, 17, 0.22);
-  --hairline-strong: rgba(17, 17, 17, 0.58);
+  --hairline: rgba(17, 17, 17, 0.14);
+  --hairline-strong: rgba(17, 17, 17, 0.44);
   --text-primary: #111111;
   --text-secondary: #383632;
   --text-muted: #57544E;
@@ -23,11 +23,11 @@
 :root[data-theme='phosphor'] {
   color-scheme: dark;
   --bg-void: #07090D;
-  --hud-surface: rgba(7, 9, 13, 0.86);
+  --hud-surface: rgba(7, 9, 13, 0.84);
   --bg-panel-solid: #0C1018;
   --bg-elevated: rgba(7, 9, 13, 0.96);
-  --hairline: rgba(226, 232, 240, 0.24);
-  --hairline-strong: rgba(59, 130, 246, 0.72);
+  --hairline: rgba(226, 232, 240, 0.14);
+  --hairline-strong: rgba(59, 130, 246, 0.56);
   --text-primary: #F1F5F9;
   --text-secondary: #CBD5E1;
   --text-muted: #94A3B8;
@@ -91,18 +91,15 @@ body {
 
 .hud-top {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 10px;
-  flex-wrap: wrap;
 }
 
-.hud-brand,
-.hud-telemetry,
-.hud-controls,
-.hud-hover-card,
-.hud-waypoints,
-.hud-hints {
+.hud-identity-bar,
+.hud-inspector-toggle,
+.hud-drawer,
+.hud-waypoints {
   pointer-events: auto;
   background: var(--hud-surface);
   backdrop-filter: blur(10px);
@@ -111,50 +108,61 @@ body {
   border-radius: 0;
 }
 
-.hud-brand {
-  height: 40px;
-  padding: 0 11px;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: 1px;
+.hud-identity-bar,
+.hud-inspector-toggle,
+.hud-z-scrubber,
+.hud-waypoints {
+  opacity: 0.72;
+  transition: opacity 150ms ease, border-color 150ms ease;
 }
 
-.hud-brand-eyebrow {
+.hud-identity-bar:hover,
+.hud-identity-bar:focus-within,
+.hud-inspector-toggle:hover,
+.hud-inspector-toggle:focus-visible,
+.hud-inspector-toggle.is-active,
+.hud-z-scrubber:hover,
+.hud-z-scrubber:focus-within,
+.hud-waypoints:hover,
+.hud-waypoints:focus-within {
+  opacity: 1;
+}
+
+.hud-identity-bar {
+  height: 36px;
+  padding: 0 12px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
   font-family: var(--font-mono);
-  font-size: 10px;
-  font-weight: 600;
-  letter-spacing: 0.12em;
-  line-height: 1.1;
-  text-transform: uppercase;
-  color: var(--accent-orange-text);
 }
 
 .hud-brand-title {
-  font-size: 13px;
+  font-family: var(--font-sans);
+  font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.02em;
-  line-height: 1.15;
+  line-height: 1;
   color: var(--text-primary);
+  white-space: nowrap;
 }
 
-.hud-telemetry {
-  height: 40px;
-  display: flex;
-  align-items: center;
-  gap: 11px;
-  padding: 0 10px;
-  font-family: var(--font-mono);
+.hud-divider {
+  width: 1px;
+  height: 14px;
+  background: var(--hairline-strong);
+  flex-shrink: 0;
 }
 
 .telemetry-cell {
   display: flex;
   flex-direction: column;
   justify-content: center;
-  gap: 1px;
+  gap: 2px;
 }
 
 .telemetry-label {
+  font-family: var(--font-mono);
   font-size: 10px;
   line-height: 1.05;
   letter-spacing: 0.08em;
@@ -163,11 +171,13 @@ body {
 }
 
 .telemetry-value {
+  font-family: var(--font-mono);
   font-size: 12px;
   font-weight: 600;
   line-height: 1.15;
   color: var(--text-primary);
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .telemetry-value--accent {
@@ -178,13 +188,66 @@ body {
   color: var(--accent-cobalt);
 }
 
-.hud-controls {
-  height: 40px;
-  padding: 0 4px;
+.hud-inspector-wrap {
+  position: relative;
   display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+}
+
+.hud-inspector-toggle {
+  appearance: none;
+  display: inline-flex;
   align-items: center;
-  flex-wrap: nowrap;
-  gap: 4px;
+  justify-content: center;
+  height: 36px;
+  padding: 0 13px;
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.hud-inspector-toggle.is-active {
+  border-color: var(--accent-orange);
+  background: var(--btn-active-bg);
+}
+
+.hud-drawer {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 25;
+  width: min(328px, calc(100vw - 24px));
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  border-top: 2px solid var(--accent-orange);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.14);
+}
+
+.hud-drawer[hidden] {
+  display: none;
+}
+
+.hud-drawer-stats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--hairline);
+}
+
+.hud-drawer-controls {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px;
 }
 
 .hud-toggle-btn {
@@ -197,7 +260,7 @@ body {
   background: transparent;
   color: var(--text-secondary);
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: 10px;
   font-weight: 600;
   padding: 0 7px;
   border-radius: 0;
@@ -211,6 +274,7 @@ body {
   color: var(--text-primary);
 }
 
+.hud-inspector-toggle:focus-visible,
 .hud-toggle-btn:focus-visible,
 .waypoint-btn:focus-visible,
 .detail-close-btn:focus-visible,
@@ -247,12 +311,10 @@ button:focus-visible {
 .hud-bottom {
   display: flex;
   align-items: flex-end;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
+  justify-content: center;
 }
 
-.hud-bottom-left {
+.hud-bottom-dock {
   display: flex;
   flex-direction: column;
   align-items: stretch;
@@ -263,7 +325,7 @@ button:focus-visible {
 .hud-z-scrubber {
   position: relative;
   width: 100%;
-  height: 18px;
+  height: 16px;
   pointer-events: auto;
   background: var(--hud-surface);
   backdrop-filter: blur(10px);
@@ -283,13 +345,13 @@ button:focus-visible {
 }
 
 .scrubber-span--blueprint {
-  background: rgba(0, 68, 204, 0.24);
+  background: rgba(0, 68, 204, 0.22);
   border-left: 1px solid var(--accent-cobalt);
   border-right: 1px solid var(--accent-cobalt);
 }
 
 .scrubber-span--archive {
-  background: rgba(17, 17, 17, 0.14);
+  background: rgba(17, 17, 17, 0.12);
   border-left: 1px solid var(--hairline-strong);
   border-right: 1px solid var(--hairline-strong);
 }
@@ -312,7 +374,7 @@ button:focus-visible {
   top: 1px;
   bottom: 1px;
   background: rgba(214, 47, 0, 0.14);
-  border: 1px solid rgba(214, 47, 0, 0.48);
+  border: 1px solid rgba(214, 47, 0, 0.45);
   pointer-events: none;
 }
 
@@ -324,14 +386,6 @@ button:focus-visible {
   background: var(--accent-orange-text);
   transform: translateX(-1px);
   pointer-events: none;
-}
-
-.hud-bottom-right {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 6px;
-  margin-left: auto;
 }
 
 .hud-waypoints {
@@ -357,7 +411,7 @@ button:focus-visible {
   font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.04em;
-  padding: 0 8px;
+  padding: 0 10px;
   border-radius: 0;
   white-space: nowrap;
   cursor: pointer;
@@ -377,9 +431,9 @@ button:focus-visible {
 }
 
 .hud-hover-card {
-  padding: 6px 10px;
-  min-width: 280px;
-  max-width: 420px;
+  padding: 8px 9px;
+  background: var(--bg-panel-solid);
+  border: 1px solid var(--hairline);
   font-family: var(--font-mono);
 }
 
@@ -389,7 +443,7 @@ button:focus-visible {
   gap: 10px;
   font-size: 10px;
   text-transform: uppercase;
-  letter-spacing: 0.1em;
+  letter-spacing: 0.08em;
   color: var(--accent-orange-text);
   margin-bottom: 2px;
 }
@@ -406,12 +460,13 @@ button:focus-visible {
   color: var(--text-muted);
 }
 
-.hud-hints {
+.hud-drawer-hints {
   font-family: var(--font-mono);
   font-size: 10px;
+  line-height: 1.45;
   color: var(--text-muted);
-  padding: 5px 9px;
-  pointer-events: auto;
+  padding-top: 6px;
+  border-top: 1px solid var(--hairline);
 }
 
 /* ===========================
@@ -860,94 +915,44 @@ button:focus-visible {
   }
 }
 
-@media (max-width: 1180px) {
-  .hud-brand,
-  .hud-telemetry,
-  .hud-controls {
-    height: auto;
-    min-height: 40px;
-    padding-top: 4px;
-    padding-bottom: 4px;
-  }
-
-  .hud-controls,
-  .hud-waypoints {
-    flex-wrap: wrap;
-    height: auto;
-  }
-}
-
-@media (max-width: 780px) {
-  .hud-layer {
-    padding: 10px 34px 10px 10px;
-  }
-
-  .hud-telemetry {
-    gap: 10px;
-    padding: 6px 10px;
-  }
-
-  .hud-hints {
-    display: none;
-  }
-}
-
 @media (max-width: 640px) {
   .hud-layer {
-    padding: 6px 26px 6px 8px;
+    padding: 8px 26px 8px 8px;
   }
 
-  .hud-top {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 4px;
-  }
-
-  .hud-brand {
-    display: none;
-  }
-
-  .hud-telemetry {
+  .hud-identity-bar {
     height: 36px;
-    min-height: 36px;
-    justify-content: space-between;
-    gap: 8px;
+    min-width: 0;
+    flex: 1;
+    overflow: hidden;
     padding: 0 8px;
+    gap: 7px;
   }
 
-  .telemetry-label {
-    font-size: 10px;
+  .hud-brand-title {
+    font-size: 11px;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
-  .telemetry-value {
+  .hud-identity-bar .telemetry-value {
     font-size: 11px;
   }
 
-  .hud-controls {
-    height: 46px;
-    min-height: 46px;
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    scrollbar-width: none;
-    padding: 2px 4px;
-    gap: 4px;
-  }
-
-  .hud-controls::-webkit-scrollbar,
-  .hud-waypoints::-webkit-scrollbar {
-    display: none;
+  .hud-inspector-toggle {
+    height: 36px;
+    padding: 0 10px;
+    font-size: 10px;
   }
 
   .hud-toggle-btn {
     height: 40px;
-    white-space: nowrap;
-    flex-shrink: 0;
     font-size: 10px;
-    padding: 0 10px;
+    padding: 0 8px;
   }
 
-  .hud-bottom {
-    gap: 4px;
+  .hud-bottom-dock {
+    width: 100%;
   }
 
   .hud-waypoints {
@@ -960,18 +965,16 @@ button:focus-visible {
     padding: 2px 3px;
   }
 
+  .hud-waypoints::-webkit-scrollbar {
+    display: none;
+  }
+
   .waypoint-btn {
     height: 40px;
     white-space: nowrap;
     flex-shrink: 0;
     font-size: 10px;
     padding: 0 10px;
-  }
-
-  .hud-bottom-right,
-  .hud-hints,
-  .hud-hover-card {
-    display: none;
   }
 
   .detail-card {

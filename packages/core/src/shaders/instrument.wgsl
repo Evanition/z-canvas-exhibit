@@ -23,27 +23,48 @@ fn sample_fluid_h(ix: i32, iy: i32) -> f32 {
     return fluid_state[u32(cy) * 64u + u32(cx)].x;
 }
 
-fn sample_fluid_field(uv: vec2<f32>) -> vec4<f32> {
+fn bspline_weights(t: f32) -> vec4<f32> {
+    let inv = 1.0 - t;
+    let w0 = (inv * inv * inv) / 6.0;
+    let w1 = (3.0 * t * t * t - 6.0 * t * t + 4.0) / 6.0;
+    let w2 = (-3.0 * t * t * t + 3.0 * t * t + 3.0 * t + 1.0) / 6.0;
+    let w3 = (t * t * t) / 6.0;
+    return vec4<f32>(w0, w1, w2, w3);
+}
+
+fn sample_fluid_bspline(uv: vec2<f32>) -> f32 {
     let g = clamp((uv * 0.5 + 0.5) * 63.0, vec2<f32>(1.0), vec2<f32>(62.0));
-    let x0 = i32(floor(g.x));
-    let y0 = i32(floor(g.y));
+    let ix = i32(floor(g.x));
+    let iy = i32(floor(g.y));
     let f = fract(g);
+    let wx = bspline_weights(f.x);
+    let wy = bspline_weights(f.y);
 
-    let h00 = sample_fluid_h(x0, y0);
-    let h10 = sample_fluid_h(x0 + 1, y0);
-    let h01 = sample_fluid_h(x0, y0 + 1);
-    let h11 = sample_fluid_h(x0 + 1, y0 + 1);
+    var sum = 0.0;
+    for (var dy: i32 = -1; dy <= 2; dy = dy + 1) {
+        let wy_i = wy[dy + 1];
+        var row = 0.0;
+        for (var dx: i32 = -1; dx <= 2; dx = dx + 1) {
+            row = row + sample_fluid_h(ix + dx, iy + dy) * wx[dx + 1];
+        }
+        sum = sum + row * wy_i;
+    }
+    return sum;
+}
 
-    let h = mix(mix(h00, h10, f.x), mix(h01, h11, f.x), f.y);
-    let dhx = (sample_fluid_h(x0 + 1, y0) - sample_fluid_h(x0 - 1, y0)) * 0.5;
-    let dhy = (sample_fluid_h(x0, y0 + 1) - sample_fluid_h(x0, y0 - 1)) * 0.5;
-    let lap = sample_fluid_h(x0 - 1, y0)
-            + sample_fluid_h(x0 + 1, y0)
-            + sample_fluid_h(x0, y0 - 1)
-            + sample_fluid_h(x0, y0 + 1)
-            - 4.0 * h00;
+fn sample_fluid_field(uv: vec2<f32>) -> vec4<f32> {
+    let eps = 2.0 / 63.0;
+    let hc = sample_fluid_bspline(uv);
+    let hl = sample_fluid_bspline(uv - vec2<f32>(eps, 0.0));
+    let hr = sample_fluid_bspline(uv + vec2<f32>(eps, 0.0));
+    let hd = sample_fluid_bspline(uv - vec2<f32>(0.0, eps));
+    let hu = sample_fluid_bspline(uv + vec2<f32>(0.0, eps));
 
-    return vec4<f32>(h, dhx, dhy, lap);
+    let dhx = (hr - hl) * 0.5;
+    let dhy = (hu - hd) * 0.5;
+    let lap = hl + hr + hd + hu - 4.0 * hc;
+
+    return vec4<f32>(hc, dhx, dhy, lap);
 }
 
 struct VsOut {
@@ -71,7 +92,10 @@ fn fs_main(@builtin(position) frag_coord: vec4<f32>) -> @location(0) vec4<f32> {
     let theme_invert = fx.instrument_params.x;
     let detent_lock = clamp(fx.instrument_params.y, 0.0, 1.0);
     let hover_active = clamp(fx.instrument_params.z, 0.0, 1.0);
-    let vel_t = smoothstep(60.0, 2000.0, abs(camera.planes_vel_time.z));
+    let energy = clamp(fx.fx_flags.z, 0.18, 1.0);
+    let motion_t = smoothstep(0.18, 0.85, energy);
+    let vel_t = smoothstep(80.0, 2000.0, abs(camera.planes_vel_time.z));
+    let pulse_i = clamp(fx.pulse_params.z, 0.0, 1.0);
 
     let ink = select(vec3<f32>(0.067, 0.067, 0.067), vec3<f32>(0.86, 0.94, 1.0) * 1.35, theme_invert > 0.5);
     let orange = vec3<f32>(1.0, 0.231, 0.0) * select(1.0, 1.28, theme_invert > 0.5);
@@ -79,27 +103,26 @@ fn fs_main(@builtin(position) frag_coord: vec4<f32>) -> @location(0) vec4<f32> {
     var out_rgb = vec3<f32>(0.0);
     var out_alpha = 0.0;
 
-    // 0. Global Snell-Refracted Optical Caustics & Wave Contours from 64x64 GPU Fluid
+    // 0. Smooth Global Snell-Refracted Optical Caustics (quiet at rest, alive in motion)
     let uv_vp = (px / phys_size) * 2.0 - 1.0;
     let field = sample_fluid_field(uv_vp);
     let grad_mag = length(vec2<f32>(field.y, field.z));
-    let caustic_focus = smoothstep(0.008, 0.085, max(0.0, -field.w));
-    let wave_energy = smoothstep(0.004, 0.045, abs(field.x) + grad_mag * 1.5);
-    let contour_dist = abs(fract(field.x * 18.0 + 0.5) - 0.5);
-    let contour_line = (1.0 - smoothstep(0.03, 0.14, contour_dist)) * wave_energy;
-    let crest_glint = smoothstep(0.028, 0.11, grad_mag) * (0.5 + 0.5 * clamp(fx.pulse_params.z, 0.0, 1.0));
-    let activity = 1.0 + vel_t * 0.65 + clamp(fx.pulse_params.z, 0.0, 1.0) * 0.85;
-    let raw_caustic = clamp((caustic_focus * 0.72 + contour_line * 0.45 + crest_glint * 0.35) * activity, 0.0, 1.0);
+    let caustic_focus = smoothstep(0.0025, 0.042, max(0.0, -field.w));
+    let wave_energy = smoothstep(0.002, 0.032, abs(field.x) + grad_mag * 1.8);
+    let soft_wave = pow(0.5 + 0.5 * sin(field.x * 11.0), 2.2) * wave_energy;
+    let crest_glint = smoothstep(0.012, 0.065, grad_mag) * (0.4 + 0.6 * pulse_i);
+    let raw_caustic = clamp(caustic_focus * 0.68 + soft_wave * 0.42 + crest_glint * 0.34, 0.0, 1.0);
     if (raw_caustic > 0.005) {
         let cobalt_paper = vec3<f32>(0.0, 0.267, 0.80);
         let orange_paper = vec3<f32>(0.839, 0.184, 0.0);
-        let caustic_paper = mix(cobalt_paper, orange_paper, clamp(crest_glint * 1.35, 0.0, 0.75));
+        let caustic_paper = mix(cobalt_paper, orange_paper, clamp(crest_glint * 1.25, 0.0, 0.72));
         let caustic_phosphor = mix(vec3<f32>(0.18, 0.68, 1.0), vec3<f32>(0.36, 0.96, 1.0), clamp(caustic_focus, 0.0, 1.0));
+        let max_fluid_a = mix(select(0.038, 0.046, theme_invert > 0.5), select(0.125, 0.145, theme_invert > 0.5), clamp(max(motion_t, pulse_i), 0.0, 1.0));
         out_rgb = select(caustic_paper, caustic_phosphor, theme_invert > 0.5);
-        out_alpha = clamp(raw_caustic * select(0.14, 0.16, theme_invert > 0.5), 0.0, select(0.14, 0.16, theme_invert > 0.5));
+        out_alpha = clamp(raw_caustic * max_fluid_a, 0.0, max_fluid_a);
     }
 
-    // 1. Center Focal Reticle / Aperture Ring
+    // 1. Center Focal Reticle / Aperture Ring (whisper-quiet at rest, fades up on scroll/hover)
     let c = px - 0.5 * phys_size;
     let r = length(c);
     let ring_r = (22.0 - 9.0 * detent_lock + 10.0 * hover_active) * dpr;
@@ -112,10 +135,11 @@ fn fs_main(@builtin(position) frag_coord: vec4<f32>) -> @location(0) vec4<f32> {
     let cross_h = (1.0 - smoothstep(0.4 * dpr, 0.95 * dpr, abs(c.y)))
                 * step(4.5 * dpr, abs(c.x)) * (1.0 - step(12.5 * dpr, abs(c.x)));
     let reticle_cov = max(ring_cov, max(cross_v, cross_h));
+    let inst_lift = clamp(max(motion_t, max(hover_active * 0.9, detent_lock * motion_t)), 0.0, 1.0);
 
     if (reticle_cov > 0.005) {
         let reticle_col = mix(ink, orange, detent_lock * 0.92);
-        let reticle_a = reticle_cov * mix(0.32, 0.88, max(detent_lock, hover_active * 0.55));
+        let reticle_a = reticle_cov * mix(0.18, 0.82, inst_lift);
         out_rgb = mix(out_rgb, reticle_col, clamp(reticle_a / max(reticle_a + out_alpha * (1.0 - reticle_a), 0.001), 0.0, 1.0));
         out_alpha = reticle_a + out_alpha * (1.0 - reticle_a);
     }
@@ -153,7 +177,8 @@ fn fs_main(@builtin(position) frag_coord: vec4<f32>) -> @location(0) vec4<f32> {
 
         if (accent_cov > 0.005 || ruler_cov > 0.005) {
             let gauge_col = select(ink, orange, accent_cov > ruler_cov * 0.7);
-            let gauge_a = max(ruler_cov * 0.45, accent_cov * 0.92);
+            let gauge_raw = max(ruler_cov * 0.52, accent_cov);
+            let gauge_a = gauge_raw * mix(0.20, 0.84, inst_lift);
             if (gauge_a > out_alpha) {
                 out_rgb = gauge_col;
                 out_alpha = gauge_a;
