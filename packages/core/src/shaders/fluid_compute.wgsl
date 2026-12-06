@@ -54,6 +54,20 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     vel = vel + sin(time * 5.2) * 0.018 * exp(-d1 * d1 * 90.0);
     vel = vel + cos(time * 4.4) * 0.015 * exp(-d2 * d2 * 90.0);
 
+    // Cursor-wake ripples from pointer parallax (camera.camera_pos.xy) + hover state
+    let ptr_uv = clamp(
+        vec2<f32>(camera.camera_pos.x / 36.0, camera.camera_pos.y / 26.0) * 0.72,
+        vec2<f32>(-0.82),
+        vec2<f32>(0.82),
+    );
+    let ptr_mag = clamp(length(camera.camera_pos.xy) / 28.0, 0.0, 1.0);
+    let hover_boost = clamp(fx.instrument_params.z, 0.0, 1.0);
+    if (ptr_mag > 0.04 || hover_boost > 0.05) {
+        let d_ptr = length(uv - ptr_uv);
+        let wake_amp = 0.014 * ptr_mag + 0.016 * hover_boost;
+        vel = vel + wake_amp * sin(time * 7.2 + d_ptr * 10.0) * exp(-d_ptr * d_ptr * 50.0);
+    }
+
     // Scroll velocity wake ripple
     let vel_norm = clamp(abs(camera.planes_vel_time.z) / 1400.0, 0.0, 1.0);
     if (vel_norm > 0.02) {
@@ -62,12 +76,15 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
         vel = vel + vel_norm * 0.032 * sin(time * 14.0) * exp(-d_wake * d_wake * 36.0);
     }
 
-    // Sonar Ping stone-drop impulse (fx.pulse_params)
+    // Sonar Ping stone-drop impulse + expanding ring (fx.pulse_params)
     let pulse_i = fx.pulse_params.z;
-    if (pulse_i > 0.08) {
+    if (pulse_i > 0.06) {
         let stone_d = length(uv);
         let drop_env = smoothstep(260.0, 20.0, fx.pulse_params.y) * pulse_i;
+        let ring_r = clamp(fx.pulse_params.y / 1400.0, 0.05, 0.92);
+        let ring_band = exp(-pow(stone_d - ring_r, 2.0) * 120.0);
         vel = vel - drop_env * 0.11 * exp(-stone_d * stone_d * 55.0);
+        vel = vel + pulse_i * 0.022 * sin(time * 12.0) * ring_band;
     }
 
     // 3D Drag-Orbit gentle basin stir (fx.inspect_params.xy)

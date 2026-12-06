@@ -3,11 +3,8 @@ import { WAYPOINTS, type ChamberId } from './content.js';
 
 const CHAMBER_FREQS: Record<ChamberId, number> = {
   monolith: 528,
-  optics: 594,
-  strata: 440,
-  hyperspace: 660,
-  blueprint: 495,
-  noneuc: 704,
+  experience: 440,
+  projects: 495,
   archive: 396,
   terminal: 330,
 };

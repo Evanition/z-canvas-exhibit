@@ -14,27 +14,20 @@ import {
   renderWebGPUFallback,
 } from './a11y.js';
 import {
-  ARCHITECTURE_LAYERS,
   ARCHIVE_COUNT,
-  CATOPTRIC_BENCHES,
-  CATOPTRIC_SPHERICAL_SUMMARY,
-  HYPERSPACE_24CELL_SUMMARY,
-  HYPERSPACE_BENCHES,
+  EXPERIENCES,
   METRIC_CYCLE,
-  MILESTONES,
   MONOLITH_COPY,
-  NON_EUC_BENCHES,
-  NON_EUC_PAPERS_SUMMARY,
+  PROFILE,
+  PROJECT_TIERS,
   TERMINAL_ACTIONS,
   WAYPOINTS,
   estimateAnamorphicWidth,
   estimateBitpackWidth,
   getArchiveEntry,
-  type CatoptricBenchSpec,
   type ChamberId,
-  type HyperspaceBenchSpec,
-  type NonEucBenchSpec,
-  type SubsystemNodeSpec,
+  type ExperienceItemSpec,
+  type ProjectNodeSpec,
   type TerminalActionSpec,
 } from './content.js';
 import { createHud, type HoverTelemetry, type HudController } from './hud.js';
@@ -85,7 +78,7 @@ function buildPolygonRing(
   z: number,
   color: [number, number, number, number],
   chamberId: number,
-  thickness = 1.8
+  thickness = 1.6
 ): Array<{ x: number; y: number }> {
   const pts: Array<{ x: number; y: number }> = [];
   for (let i = 0; i < sides; i++) {
@@ -211,23 +204,19 @@ async function bootstrap(): Promise<void> {
     metricMode,
   });
 
-  const catoptricByNodeId = new Map<number, CatoptricBenchSpec>();
-  const nodeIdByCatoptricId = new Map<string, number>();
-  const hyperspaceByNodeId = new Map<number, HyperspaceBenchSpec>();
-  const nodeIdByHyperspaceId = new Map<string, number>();
-  const nonEucByNodeId = new Map<number, NonEucBenchSpec>();
-  const nodeIdByNonEucId = new Map<string, number>();
-  const subsystemByNodeId = new Map<number, SubsystemNodeSpec>();
-  const nodeIdBySubsystemId = new Map<string, number>();
+  const experienceByNodeId = new Map<number, ExperienceItemSpec>();
+  const nodeIdByExperienceId = new Map<string, number>();
+  const projectByNodeId = new Map<number, ProjectNodeSpec>();
+  const nodeIdByProjectId = new Map<string, number>();
   const archiveIndexByNodeId = new Map<number, number>();
   const archiveNodeIdByIndex = new Map<number, number>();
   const terminalByNodeId = new Map<number, TerminalActionSpec>();
 
   // =========================================================================
-  // CHAMBER 1 (Z = 0): The Anamorphic Monolith
+  // CHAMBER 1 (Z = 0): The Anamorphic Monolith — Dewayne Barnes
   // =========================================================================
   {
-    // Structural Aperiodic Einstein "Hat" Monotile archway framing the Monolith
+    // Structural 13-sided Aperiodic Einstein "Hat" Monotile archway framing the Monolith
     canvas.addProcedural({
       kind: 'hat-monotile',
       x: 0,
@@ -241,7 +230,7 @@ async function bootstrap(): Promise<void> {
       groupId: 1,
     });
 
-    // Raymarched 3D SDF Tesseract/Gyroid Portal floating behind the Monolith typography
+    // Translucent 4D raymarched tesseract (sdf-portal) floating behind Monolith typography
     canvas.addNode({
       x: 0,
       y: 0,
@@ -276,10 +265,10 @@ async function bootstrap(): Promise<void> {
       });
     };
 
-    addCenteredAnamorphic(MONOLITH_COPY.eyebrow, 118, 15, [1.0, 0.231, 0.0, 0.96], 0.06);
-    addCenteredAnamorphic(MONOLITH_COPY.titleLine1, 42, 42, [0.067, 0.067, 0.067, 1.0], 0.04);
-    addCenteredAnamorphic(MONOLITH_COPY.titleLine2, -26, 56, [0.0, 0.267, 0.8, 0.98], 0.06);
-    addCenteredAnamorphic(MONOLITH_COPY.tagline, -104, 14, [0.275, 0.271, 0.259, 0.94], 0.04);
+    addCenteredAnamorphic(MONOLITH_COPY.eyebrow, 116, 14, [0.839, 0.184, 0.0, 0.98], 0.05);
+    addCenteredAnamorphic(MONOLITH_COPY.titleLine1, 44, 40, [0.067, 0.067, 0.067, 1.0], 0.04);
+    addCenteredAnamorphic(MONOLITH_COPY.titleLine2, -24, 34, [0.0, 0.267, 0.8, 0.98], 0.05);
+    addCenteredAnamorphic(MONOLITH_COPY.tagline, -98, 13, [0.275, 0.271, 0.259, 0.94], 0.04);
 
     // 56 sculptural wireframe shards spanning Z = +400 to Z = -600 around focalZ = 0
     const shardCount = 56;
@@ -301,7 +290,7 @@ async function bootstrap(): Promise<void> {
         y1: Math.sin(angle + 0.19) * rOuter * 0.66,
         z1,
         thickness: isAccent ? 2.1 : 1.3,
-        color: isAccent ? [1.0, 0.231, 0.0, 0.78] : [0.275, 0.271, 0.259, 0.45],
+        color: isAccent ? [0.839, 0.184, 0.0, 0.78] : [0.275, 0.271, 0.259, 0.45],
         focalZ: 0,
         scatterDz: dz,
         groupId: 1,
@@ -310,662 +299,420 @@ async function bootstrap(): Promise<void> {
   }
 
   // =========================================================================
-  // CHAMBER 2 (Z = -1050): Catoptric Anamorphosis Optics Lab
+  // CHAMBER 2 (Z = -2000): Experience Strata
   // =========================================================================
   {
-    const opticsTitle = CATOPTRIC_SPHERICAL_SUMMARY.title;
-    const opticsTitleW = estimateAnamorphicWidth(opticsTitle, 16, 0.05);
+    const header = 'EXPERIENCE STRATA // GOOGLE · WHARTON · PENN';
+    const headerW = estimateAnamorphicWidth(header, 13, 0.05);
     canvas.addText({
-      text: opticsTitle,
-      x: -opticsTitleW * 0.5,
-      y: 138,
-      z: -1050,
+      text: header,
+      x: -headerW * 0.5,
+      y: 146,
+      z: -2000,
       mode: 'anamorphic-stroke',
-      fontSize: 16,
-      color: [0.067, 0.067, 0.067, 0.96],
-      focalZ: -1050,
+      fontSize: 13,
+      color: [0.067, 0.067, 0.067, 0.95],
+      focalZ: -2000,
       letterSpacing: 0.05,
       chamberId: 2,
     });
 
-    // Upper center: WASM-computed spherical anamorphosis sculpture
-    canvas.addProcedural({
-      kind: 'spherical-anamorph',
-      x: 0,
-      y: 138,
-      z: -1120,
-      scale: 115,
-      detail: 5,
-      thickness: 1.2,
-      color: [0.0, 0.267, 0.8, 0.78],
-      focalZ: -1050,
-      groupId: 2,
-    });
-
-    for (const bench of CATOPTRIC_BENCHES) {
-      const isFluid = bench.id === 'optics-fluid';
-      const nodeId = canvas.addNode({
-        x: bench.x,
-        y: bench.y,
-        z: bench.z,
-        width: bench.width,
-        height: bench.height,
-        shaderKind: bench.shaderKind,
-        interactive: true,
-        color: bench.color,
-        cornerRadius: 0,
-        borderWidth: isFluid ? 1.2 : 1.5,
-        chamberId: 2,
-      });
-      catoptricByNodeId.set(nodeId, bench);
-      nodeIdByCatoptricId.set(bench.id, nodeId);
-
-      // WASM-computed exact anamorphosis grid & optical reflection rays flanking lower fluid basin
-      if (bench.proceduralKind && bench.proceduralColor) {
-        canvas.addProcedural({
-          kind: bench.proceduralKind,
-          x: bench.x < 0 ? -185 : 185,
-          y: -126,
-          z: -1020,
-          scale: 96,
-          detail: 6,
-          thickness: 1.3,
-          color: bench.proceduralColor,
-          focalZ: -1050,
-          groupId: 2,
-        });
-      }
-
-      const labelFontSize = isFluid ? 7.0 : 7.4;
-      const labelW = estimateBitpackWidth(bench.label, labelFontSize, 0.05);
-      canvas.addText({
-        text: bench.label,
-        x: bench.x - labelW * 0.5,
-        y: isFluid ? -182 : bench.y - bench.height * 0.5 - 14,
-        z: bench.z + 0.5,
-        mode: 'bitpack-u32',
-        fontSize: labelFontSize,
-        color: bench.color,
-        focalZ: bench.z,
-        letterSpacing: 0.05,
-        chamberId: 2,
-      });
-    }
-  }
-
-  // =========================================================================
-  // CHAMBER 3 (Z = -2000): The Chronological Core Sample
-  // =========================================================================
-  {
-    const ringVertices: Array<Array<{ x: number; y: number }>> = [];
-    for (let idx = 0; idx < MILESTONES.length; idx++) {
-      const milestone = MILESTONES[idx]!;
-      const verts = buildPolygonRing(
-        canvas,
-        milestone.sides,
-        milestone.radius,
-        milestone.z,
-        milestone.color,
-        3,
-        2.0
-      );
-      ringVertices.push(verts);
-
-      // Perimeter bitpack-u32 telemetry placed within safe optical bounds [-220..+220, -115..+125]
-      // so all 5 rings' labels remain separated in perspective and clear of edges/HUD.
-      let yearX = 0;
-      let yearY = 0;
-      let yearSize = 15;
-      let roleX = 0;
-      let roleY = 0;
-      let roleSize = 8.8;
-      let hiX = 0;
-      let hiY = 0;
-      let hiSize = 7.2;
-
-      if (idx === 0) {
-        // 2022 (Z=-1500): upper-right shoulder inside safe frame
-        yearSize = 14;
-        roleSize = 8.0;
-        hiSize = 6.8;
-        yearX = 112;
-        yearY = 122;
-        roleX = 112;
-        roleY = 104;
-        hiX = 112;
-        hiY = 92;
-      } else if (idx === 1) {
-        // 2023 (Z=-1750): upper-left flank clear of 2024 ring and top HUD
-        yearSize = 12.5;
-        roleSize = 7.2;
-        hiSize = 6.0;
-        yearX = -210;
-        yearY = 96;
-        roleX = -210;
-        roleY = 80;
-        hiX = -210;
-        hiY = 68;
-      } else if (idx === 2) {
-        // 2024 (Z=-2000): centered above ring (clears top HUD completely)
-        yearSize = 15;
-        roleSize = 8.8;
-        hiSize = 7.2;
-        yearX = -estimateBitpackWidth(milestone.year, yearSize, 0.08) * 0.5;
-        yearY = 122;
-        roleX = -estimateBitpackWidth(milestone.role, roleSize, 0.06) * 0.5;
-        roleY = 104;
-        hiX = -estimateBitpackWidth(milestone.highlight, hiSize, 0.05) * 0.5;
-        hiY = 91;
-      } else if (idx === 3) {
-        // 2025 (Z=-2250): centered below 2025 ring inside safe lower bound
-        yearSize = 16;
-        roleSize = 9.2;
-        hiSize = 7.2;
-        yearX = -estimateBitpackWidth(milestone.year, yearSize, 0.08) * 0.5;
-        yearY = -74;
-        roleX = -estimateBitpackWidth(milestone.role, roleSize, 0.06) * 0.5;
-        roleY = -92;
-        hiX = -estimateBitpackWidth(milestone.highlight, hiSize, 0.05) * 0.5;
-        hiY = -106;
-      } else {
-        // 2026 (Z=-2500): centered inside the innermost focal core ring
-        yearSize = 21;
-        roleSize = 9.5;
-        hiSize = 7.6;
-        yearX = -estimateBitpackWidth(milestone.year, yearSize, 0.08) * 0.5;
-        yearY = 20;
-        roleX = -estimateBitpackWidth(milestone.role, roleSize, 0.06) * 0.5;
-        roleY = -4;
-        hiX = -estimateBitpackWidth(milestone.highlight, hiSize, 0.05) * 0.5;
-        hiY = -20;
-      }
-
-      canvas.addText({
-        text: milestone.year,
-        x: yearX,
-        y: yearY,
-        z: milestone.z,
-        mode: 'bitpack-u32',
-        fontSize: yearSize,
-        color: milestone.color,
-        focalZ: milestone.z,
-        letterSpacing: 0.08,
-        chamberId: 3,
-      });
-
-      canvas.addText({
-        text: milestone.role,
-        x: roleX,
-        y: roleY,
-        z: milestone.z,
-        mode: 'bitpack-u32',
-        fontSize: roleSize,
-        color: [0.067, 0.067, 0.067, 0.96],
-        focalZ: milestone.z,
-        letterSpacing: 0.06,
-        chamberId: 3,
-      });
-
-      canvas.addText({
-        text: milestone.highlight,
-        x: hiX,
-        y: hiY,
-        z: milestone.z,
-        mode: 'bitpack-u32',
-        fontSize: hiSize,
-        color: [0.275, 0.271, 0.259, 0.9],
-        focalZ: milestone.z,
-        letterSpacing: 0.05,
-        chamberId: 3,
-      });
-    }
-
-    // Axial core-sample guide lines connecting rings across Z = -1500 to -2500
-    for (let k = 0; k < 4; k++) {
-      for (let i = 0; i < MILESTONES.length - 1; i++) {
-        const m0 = MILESTONES[i]!;
-        const m1 = MILESTONES[i + 1]!;
-        const v0 = ringVertices[i]![Math.floor((k / 4) * m0.sides)]!;
-        const v1 = ringVertices[i + 1]![Math.floor((k / 4) * m1.sides)]!;
-        canvas.addLine({
-          x0: v0.x,
-          y0: v0.y,
-          z0: m0.z,
-          x1: v1.x,
-          y1: v1.y,
-          z1: m1.z,
-          thickness: 1.1,
-          color: [0.275, 0.271, 0.259, 0.42],
-          focalZ: -2000,
-          groupId: 3,
-        });
-      }
-    }
-
-    // Flanking Moiré Astrolabe Reticles & Rule 110 Cellular Automaton telemetry panels
-    canvas.addNode({
-      x: -205,
-      y: 52,
-      z: -1750,
-      width: 92,
-      height: 92,
-      shaderKind: 'moire-reticle',
-      interactive: false,
-      color: [0.067, 0.067, 0.067, 0.92],
-      chamberId: 3,
-    });
-    canvas.addNode({
-      x: 205,
-      y: 52,
-      z: -1750,
-      width: 96,
-      height: 64,
-      cornerRadius: 0,
-      borderWidth: 1.4,
-      shaderKind: 'ca-rule110',
-      interactive: false,
-      color: [0.0, 0.267, 0.8, 0.9],
-      chamberId: 3,
-    });
-    canvas.addNode({
-      x: -195,
-      y: -52,
-      z: -2250,
-      width: 96,
-      height: 64,
-      cornerRadius: 0,
-      borderWidth: 1.4,
-      shaderKind: 'ca-rule110',
-      interactive: false,
-      color: [0.067, 0.067, 0.067, 0.9],
-      chamberId: 3,
-    });
-    canvas.addNode({
-      x: 195,
-      y: -52,
-      z: -2250,
-      width: 92,
-      height: 92,
-      shaderKind: 'moire-reticle',
-      interactive: false,
-      color: [1.0, 0.231, 0.0, 0.92],
-      chamberId: 3,
-    });
-
-    // Structural cylindrical & conical anamorphic optical arcs intertwined with strata rings
+    // Structural Catoptric cylindrical & conical anamorphic optical arcs intertwined with strata rings
     canvas.addProcedural({
       kind: 'cylindrical-anamorph',
       x: 0,
       y: 0,
-      z: -1850,
+      z: -1920,
       scale: 185,
       detail: 6,
       thickness: 1.1,
-      color: [0.0, 0.267, 0.8, 0.45],
+      color: [0.0, 0.267, 0.8, 0.46],
       focalZ: -2000,
-      groupId: 3,
+      groupId: 2,
     });
     canvas.addProcedural({
       kind: 'conical-anamorph',
       x: 0,
       y: 0,
-      z: -2150,
+      z: -2160,
       scale: 175,
       detail: 6,
       thickness: 1.1,
-      color: [1.0, 0.231, 0.0, 0.45],
+      color: [0.839, 0.184, 0.0, 0.46],
       focalZ: -2000,
-      groupId: 3,
-    });
-  }
-
-  // =========================================================================
-  // CHAMBER 4 (Z = -3100): 4D Hyperspace Gallery
-  // =========================================================================
-  {
-    const hyperTitle = HYPERSPACE_24CELL_SUMMARY.title;
-    const hyperTitleW = estimateAnamorphicWidth(hyperTitle, 16, 0.05);
-    canvas.addText({
-      text: hyperTitle,
-      x: -hyperTitleW * 0.5,
-      y: 138,
-      z: -3100,
-      mode: 'anamorphic-stroke',
-      fontSize: 16,
-      color: [0.067, 0.067, 0.067, 0.96],
-      focalZ: -3100,
-      letterSpacing: 0.05,
-      chamberId: 4,
+      groupId: 2,
     });
 
-    // Upper center: WASM-computed regular 4D 24-cell {3,4,3}
-    canvas.addProcedural({
-      kind: 'polytope-24cell',
-      x: 0,
-      y: 138,
-      z: -3170,
-      scale: 115,
-      detail: 6,
-      thickness: 1.5,
-      color: [0.0, 0.267, 0.8, 0.88],
-      focalZ: -3100,
-      groupId: 4,
+    // Structural Moire Astrolabe Reticles framing Experience chamber
+    canvas.addNode({
+      x: -245,
+      y: 0,
+      z: -2020,
+      width: 72,
+      height: 72,
+      shaderKind: 'moire-reticle',
+      interactive: false,
+      color: [0.067, 0.067, 0.067, 0.85],
+      chamberId: 2,
+    });
+    canvas.addNode({
+      x: 245,
+      y: 0,
+      z: -2020,
+      width: 72,
+      height: 72,
+      shaderKind: 'moire-reticle',
+      interactive: false,
+      color: [0.839, 0.184, 0.0, 0.85],
+      chamberId: 2,
     });
 
-    for (const bench of HYPERSPACE_BENCHES) {
+    const ringVertices: Array<Array<{ x: number; y: number }>> = [];
+    for (let idx = 0; idx < EXPERIENCES.length; idx++) {
+      const exp = EXPERIENCES[idx]!;
+      const verts = buildPolygonRing(
+        canvas,
+        exp.sides,
+        exp.ringRadius,
+        exp.z,
+        [0.275, 0.271, 0.259, 0.48],
+        2,
+        1.5
+      );
+      ringVertices.push(verts);
+
+      // Perspective-compensated architectural plate (equal apparent size at Z = -2000)
+      const distRatio = (-1400 - exp.z) / 600;
       const nodeId = canvas.addNode({
-        x: bench.x,
-        y: bench.y,
-        z: bench.z,
-        width: bench.width,
-        height: bench.height,
-        shaderKind: bench.shaderKind,
-        interactive: true,
-        color: bench.color,
+        x: exp.x,
+        y: exp.y,
+        z: exp.z,
+        width: exp.width,
+        height: exp.height,
+        color: exp.color,
         cornerRadius: 0,
         borderWidth: 1.5,
-        chamberId: 4,
+        interactive: true,
+        visible: true,
+        chamberId: 2,
       });
-      hyperspaceByNodeId.set(nodeId, bench);
-      nodeIdByHyperspaceId.set(bench.id, nodeId);
+      experienceByNodeId.set(nodeId, exp);
+      nodeIdByExperienceId.set(exp.id, nodeId);
 
-      // WASM-computed Hopf Fibration / Clifford Torus below each 4D raymarching bench
-      canvas.addProcedural({
-        kind: bench.proceduralKind,
-        x: bench.x,
-        y: -132,
-        z: -3060,
-        scale: 110,
-        detail: 7,
-        thickness: bench.id === 'hyperspace-24cell' ? 1.35 : 1.3,
-        color: bench.proceduralColor,
-        focalZ: -3100,
-        groupId: 4,
-      });
+      // XOR-decrypting bitpack milestone typography inside each plate
+      const orgSize = 6.2 * distRatio;
+      const roleSize = 8.4 * distRatio;
+      const periodSize = 5.8 * distRatio;
+      const orgW = estimateBitpackWidth(exp.shortLabel, orgSize, 0.05);
+      const roleW = estimateBitpackWidth(exp.role.toUpperCase(), roleSize, 0.05);
+      const periodW = estimateBitpackWidth(exp.period.toUpperCase(), periodSize, 0.04);
 
-      const labelW = estimateBitpackWidth(bench.label, 7.4, 0.05);
       canvas.addText({
-        text: bench.label,
-        x: bench.x - labelW * 0.5,
-        y: bench.y - bench.height * 0.5 - 14,
-        z: bench.z + 0.5,
+        text: exp.shortLabel,
+        x: exp.x - orgW * 0.5,
+        y: exp.y + exp.height * 0.24,
+        z: exp.z + 0.6,
         mode: 'bitpack-u32',
-        fontSize: 7.4,
-        color: bench.color,
-        focalZ: bench.z,
+        fontSize: orgSize,
+        color: [0.95, 0.94, 0.91, 0.95],
+        focalZ: exp.z,
         letterSpacing: 0.05,
-        chamberId: 4,
+        chamberId: 2,
       });
+      canvas.addText({
+        text: exp.role.toUpperCase(),
+        x: exp.x - roleW * 0.5,
+        y: exp.y - exp.height * 0.02,
+        z: exp.z + 0.6,
+        mode: 'bitpack-u32',
+        fontSize: roleSize,
+        color: [0.98, 0.98, 0.97, 1.0],
+        focalZ: exp.z,
+        letterSpacing: 0.05,
+        chamberId: 2,
+      });
+      canvas.addText({
+        text: exp.period.toUpperCase(),
+        x: exp.x - periodW * 0.5,
+        y: exp.y - exp.height * 0.28,
+        z: exp.z + 0.6,
+        mode: 'bitpack-u32',
+        fontSize: periodSize,
+        color: [0.92, 0.91, 0.89, 0.9],
+        focalZ: exp.z,
+        letterSpacing: 0.04,
+        chamberId: 2,
+      });
+    }
+
+    // Axial guide lines linking Experience strata rings from Z = -1850 to -2240
+    for (let k = 0; k < 4; k++) {
+      for (let i = 0; i < EXPERIENCES.length - 1; i++) {
+        const e0 = EXPERIENCES[i]!;
+        const e1 = EXPERIENCES[i + 1]!;
+        const v0 = ringVertices[i]![Math.floor((k / 4) * e0.sides)]!;
+        const v1 = ringVertices[i + 1]![Math.floor((k / 4) * e1.sides)]!;
+        canvas.addLine({
+          x0: v0.x,
+          y0: v0.y,
+          z0: e0.z,
+          x1: v1.x,
+          y1: v1.y,
+          z1: e1.z,
+          thickness: 1.05,
+          color: [0.275, 0.271, 0.259, 0.36],
+          focalZ: -2000,
+          groupId: 2,
+        });
+      }
     }
   }
 
   // =========================================================================
-  // CHAMBER 5 (Z = -4200): The Exploded Blueprint
+  // CHAMBER 3 (Z = -4200): Projects Blueprint (6 Real Stencil Portals)
   // =========================================================================
   {
-    for (let layerIdx = 0; layerIdx < ARCHITECTURE_LAYERS.length; layerIdx++) {
-      const layer = ARCHITECTURE_LAYERS[layerIdx]!;
+    const header = 'PROJECTS // 3-TIER ARCHITECTURE PORTALS';
+    const headerW = estimateAnamorphicWidth(header, 13, 0.05);
+    canvas.addText({
+      text: header,
+      x: -headerW * 0.5,
+      y: 148,
+      z: -4200,
+      mode: 'anamorphic-stroke',
+      fontSize: 13,
+      color: [0.067, 0.067, 0.067, 0.96],
+      focalZ: -4200,
+      letterSpacing: 0.05,
+      chamberId: 3,
+    });
 
-      // Translucent architectural layer plane (non-interactive so deeper portal nodes stay clickable)
+    for (let tierIdx = 0; tierIdx < PROJECT_TIERS.length; tierIdx++) {
+      const tier = PROJECT_TIERS[tierIdx]!;
+      const distRatio = (-3600 - tier.z) / 600;
+
+      // Translucent architectural Z-plane (non-interactive so deeper portals remain clickable)
       canvas.addNode({
         x: 0,
         y: 0,
-        z: layer.z,
-        width: layer.width,
-        height: layer.height,
-        color: layer.fillColor,
+        z: tier.z,
+        width: tier.width,
+        height: tier.height,
+        color: tier.fillColor,
         cornerRadius: 0,
-        borderWidth: 1.6,
-        chamberId: 5,
+        borderWidth: 1.5,
+        chamberId: 3,
         interactive: false,
         visible: true,
       });
 
       canvas.addText({
-        text: layer.name,
-        x: -layer.width * 0.5 + 16,
-        y: layer.height * 0.5 - 16,
-        z: layer.z + 0.5,
+        text: tier.name,
+        x: -tier.width * 0.5 + 14 * distRatio,
+        y: tier.height * 0.5 - 16 * distRatio,
+        z: tier.z + 0.5,
         mode: 'bitpack-u32',
-        fontSize: 11,
+        fontSize: 9.2 * distRatio,
         color: [0.067, 0.067, 0.067, 0.95],
-        focalZ: layer.z,
-        letterSpacing: 0.06,
-        chamberId: 5,
+        focalZ: tier.z,
+        letterSpacing: 0.05,
+        chamberId: 3,
       });
 
-      // Interactive Hardware Stencil-Buffer Portal project frames on this plane
-      for (const sub of layer.subsystems) {
+      // Interactive Hardware Stencil-Buffer Portal project frames on this tier plane
+      for (const proj of tier.projects) {
         const nodeId = canvas.addNode({
-          x: sub.x,
-          y: sub.y,
-          z: sub.z,
-          width: sub.width,
-          height: sub.height,
-          color: sub.color,
+          x: proj.x,
+          y: proj.y,
+          z: proj.z,
+          width: proj.width,
+          height: proj.height,
+          color: proj.color,
           cornerRadius: 0,
           borderWidth: 1.8,
-          chamberId: 5,
+          chamberId: 3,
           interactive: true,
           visible: true,
           portal: true,
         });
-        subsystemByNodeId.set(nodeId, sub);
-        nodeIdBySubsystemId.set(sub.id, nodeId);
+        projectByNodeId.set(nodeId, proj);
+        nodeIdByProjectId.set(proj.id, nodeId);
 
-        const labelW = estimateBitpackWidth(sub.shortLabel, 7.4, 0.04);
+        const titleSize = 7.4 * distRatio;
+        const catSize = 5.6 * distRatio;
+        const titleW = estimateBitpackWidth(proj.shortLabel, titleSize, 0.04);
+        const catW = estimateBitpackWidth(proj.category.toUpperCase(), catSize, 0.04);
+
         canvas.addText({
-          text: sub.shortLabel,
-          x: sub.x - labelW * 0.5,
-          y: sub.y,
-          z: sub.z + 0.6,
+          text: proj.shortLabel,
+          x: proj.x - titleW * 0.5,
+          y: proj.y + proj.height * 0.08,
+          z: proj.z + 0.6,
           mode: 'bitpack-u32',
-          fontSize: 7.4,
+          fontSize: titleSize,
           color: [0.98, 0.98, 0.97, 0.98],
-          focalZ: sub.z,
+          focalZ: proj.z,
           letterSpacing: 0.04,
-          chamberId: 5,
+          chamberId: 3,
+        });
+        canvas.addText({
+          text: proj.category.toUpperCase(),
+          x: proj.x - catW * 0.5,
+          y: proj.y - proj.height * 0.18,
+          z: proj.z + 0.6,
+          mode: 'bitpack-u32',
+          fontSize: catSize,
+          color: [0.9, 0.9, 0.88, 0.9],
+          focalZ: proj.z,
+          letterSpacing: 0.04,
+          chamberId: 3,
         });
       }
 
-      // Connect layer corners & subsystem dataflow buses to the next Z-plane
-      if (layerIdx < ARCHITECTURE_LAYERS.length - 1) {
-        const nextLayer = ARCHITECTURE_LAYERS[layerIdx + 1]!;
-        const hw = layer.width * 0.5;
-        const hh = layer.height * 0.5;
-        const corners: Array<[number, number]> = [
-          [-hw, -hh],
-          [hw, -hh],
-          [hw, hh],
-          [-hw, hh],
+      // Connect tier corners & project dataflow buses across Z planes
+      if (tierIdx < PROJECT_TIERS.length - 1) {
+        const nextTier = PROJECT_TIERS[tierIdx + 1]!;
+        const hw0 = tier.width * 0.5;
+        const hh0 = tier.height * 0.5;
+        const hw1 = nextTier.width * 0.5;
+        const hh1 = nextTier.height * 0.5;
+        const cornerPairs: Array<[number, number, number, number]> = [
+          [-hw0, -hh0, -hw1, -hh1],
+          [hw0, -hh0, hw1, -hh1],
+          [hw0, hh0, hw1, hh1],
+          [-hw0, hh0, -hw1, hh1],
         ];
-        for (const [cx, cy] of corners) {
+        for (const [x0, y0, x1, y1] of cornerPairs) {
           canvas.addLine({
-            x0: cx,
-            y0: cy,
-            z0: layer.z,
-            x1: cx,
-            y1: cy,
-            z1: nextLayer.z,
-            thickness: 1.2,
-            color: [0.275, 0.271, 0.259, 0.42],
-            focalZ: (layer.z + nextLayer.z) * 0.5,
-            groupId: 5,
+            x0,
+            y0,
+            z0: tier.z,
+            x1,
+            y1,
+            z1: nextTier.z,
+            thickness: 1.15,
+            color: [0.275, 0.271, 0.259, 0.4],
+            focalZ: (tier.z + nextTier.z) * 0.5,
+            groupId: 3,
           });
         }
 
-        const count = Math.min(layer.subsystems.length, nextLayer.subsystems.length);
-        for (let sIdx = 0; sIdx < count; sIdx++) {
-          const fromSub = layer.subsystems[sIdx]!;
-          const toSub = nextLayer.subsystems[sIdx]!;
+        const count = Math.min(tier.projects.length, nextTier.projects.length);
+        for (let pIdx = 0; pIdx < count; pIdx++) {
+          const fromProj = tier.projects[pIdx]!;
+          const toProj = nextTier.projects[pIdx]!;
           canvas.addLine({
-            x0: fromSub.x,
-            y0: fromSub.y,
-            z0: fromSub.z,
-            x1: toSub.x,
-            y1: toSub.y,
-            z1: toSub.z,
-            thickness: 1.6,
-            color: [1.0, 0.231, 0.0, 0.64],
-            focalZ: (fromSub.z + toSub.z) * 0.5,
-            groupId: 5,
+            x0: fromProj.x,
+            y0: fromProj.y,
+            z0: fromProj.z,
+            x1: toProj.x,
+            y1: toProj.y,
+            z1: nextTier.z,
+            thickness: 1.5,
+            color: [0.839, 0.184, 0.0, 0.62],
+            focalZ: (fromProj.z + toProj.z) * 0.5,
+            groupId: 3,
           });
         }
       }
     }
 
-    // Velocity-reactive Lissajous Harmonic Oscilloscopes on Worker (Z=-4400) and GPU (Z=-5200) layers
-    canvas.addNode({
-      x: -165,
-      y: 52,
-      z: -4399,
-      width: 96,
-      height: 56,
-      cornerRadius: 0,
-      borderWidth: 1.4,
-      shaderKind: 'oscilloscope',
-      interactive: false,
-      color: [0.0, 0.267, 0.8, 0.9],
-      chamberId: 5,
-    });
-    canvas.addNode({
-      x: 165,
-      y: 52,
-      z: -5199,
-      width: 96,
-      height: 56,
-      cornerRadius: 0,
-      borderWidth: 1.4,
-      shaderKind: 'oscilloscope',
-      interactive: false,
-      color: [1.0, 0.231, 0.0, 0.9],
-      chamberId: 5,
-    });
-
-    // Space-filling Hilbert Curve etched onto the WASM/Memory layer (Z = -4800)
-    canvas.addProcedural({
-      kind: 'hilbert',
-      x: 0,
-      y: 0,
-      z: -4800,
-      scale: 280,
-      detail: 4,
-      thickness: 1.4,
-      color: [0.067, 0.067, 0.067, 0.56],
-      focalZ: -4800,
-      groupId: 5,
-    });
-
-    // Structural 4D 24-cell & Hopf Fibration wireframes embedded across Blueprint Z-planes
+    // Structural 4D 24-cell, Hopf Fibration, Clifford Torus & Hilbert wireframes across Projects Z-planes
     canvas.addProcedural({
       kind: 'polytope-24cell',
       x: 0,
       y: 0,
-      z: -4200,
-      scale: 230,
+      z: -4150,
+      scale: 210,
       detail: 6,
       thickness: 1.2,
       color: [0.0, 0.267, 0.8, 0.44],
       focalZ: -4200,
-      groupId: 5,
+      groupId: 3,
     });
     canvas.addProcedural({
       kind: 'hopf-fibration',
       x: 0,
       y: 0,
-      z: -4600,
-      scale: 220,
+      z: -4450,
+      scale: 230,
       detail: 6,
       thickness: 1.15,
       color: [0.275, 0.271, 0.259, 0.42],
-      focalZ: -4600,
-      groupId: 5,
+      focalZ: -4450,
+      groupId: 3,
     });
-  }
-
-  // =========================================================================
-  // CHAMBER 6 (Z = -5900): Non-Euclidean & Illusion Lab
-  // =========================================================================
-  {
-    const nonEucTitle = NON_EUC_PAPERS_SUMMARY.strokeTitle;
-    const nonEucTitleW = estimateAnamorphicWidth(nonEucTitle, 16, 0.05);
-    canvas.addText({
-      text: nonEucTitle,
-      x: -nonEucTitleW * 0.5,
-      y: 138,
-      z: -5900,
-      mode: 'anamorphic-stroke',
-      fontSize: 16,
-      color: [0.067, 0.067, 0.067, 0.96],
-      focalZ: -5900,
-      letterSpacing: 0.05,
-      chamberId: 6,
-    });
-
-    // Aperiodic "Hat" Einstein Monotile Backdrop (Smith, Myers, Kaplan & Goodman-Strauss, 2023)
     canvas.addProcedural({
-      kind: 'hat-monotile',
+      kind: 'clifford-torus',
       x: 0,
       y: 0,
-      z: -5960,
-      scale: 320,
-      detail: 7,
+      z: -4650,
+      scale: 245,
+      detail: 6,
+      thickness: 1.1,
+      color: [0.839, 0.184, 0.0, 0.36],
+      focalZ: -4650,
+      groupId: 3,
+    });
+    canvas.addProcedural({
+      kind: 'hilbert',
+      x: 0,
+      y: 0,
+      z: -4700,
+      scale: 300,
+      detail: 4,
       thickness: 1.35,
-      color: [0.275, 0.271, 0.259, 0.65],
-      focalZ: -5900,
-      groupId: 6,
+      color: [0.067, 0.067, 0.067, 0.48],
+      focalZ: -4700,
+      groupId: 3,
     });
 
-    for (const bench of NON_EUC_BENCHES) {
-      const nodeId = canvas.addNode({
-        x: bench.x,
-        y: bench.y,
-        z: bench.z,
-        width: bench.width,
-        height: bench.height,
-        shaderKind: bench.shaderKind,
-        interactive: true,
-        color: bench.color,
-        cornerRadius: 0,
-        borderWidth: 1.5,
-        chamberId: 6,
-      });
-      nonEucByNodeId.set(nodeId, bench);
-      nodeIdByNonEucId.set(bench.id, nodeId);
-
-      const labelW = estimateBitpackWidth(bench.label, 7.4, 0.04);
-      canvas.addText({
-        text: bench.label,
-        x: bench.x - labelW * 0.5,
-        y: bench.y - bench.height * 0.5 - 14,
-        z: bench.z + 0.5,
-        mode: 'bitpack-u32',
-        fontSize: 7.4,
-        color: bench.color,
-        focalZ: bench.z,
-        letterSpacing: 0.04,
-        chamberId: 6,
-      });
-    }
+    // Velocity-elastic Loop-Blinn implicit curve framing panels on Systems Tier (Z = -4350)
+    canvas.addNode({
+      x: -285,
+      y: 90,
+      z: -4350,
+      width: 96,
+      height: 58,
+      cornerRadius: 0,
+      borderWidth: 1.2,
+      shaderKind: 'loop-blinn-bezier',
+      interactive: false,
+      color: [0.0, 0.267, 0.8, 0.85],
+      chamberId: 3,
+    });
+    canvas.addNode({
+      x: 285,
+      y: 90,
+      z: -4350,
+      width: 96,
+      height: 58,
+      cornerRadius: 0,
+      borderWidth: 1.2,
+      shaderKind: 'loop-blinn-bezier',
+      interactive: false,
+      color: [0.839, 0.184, 0.0, 0.85],
+      chamberId: 3,
+    });
   }
 
   // =========================================================================
-  // CHAMBER 7 (Z = -6800): The 10,080-Node Archive Tunnel
+  // CHAMBER 4 (Z = -6800): Archive — Experiments, Field Notes & UPenn Skills
   // =========================================================================
   {
-    const header = 'ARCHIVE TUNNEL // 10,080 NODES';
-    const headerW = estimateBitpackWidth(header, 14, 0.06);
+    const header = 'ARCHIVE // EXPERIMENTS & FIELD NOTES';
+    const headerW = estimateBitpackWidth(header, 13, 0.06);
     canvas.addText({
       text: header,
       x: -headerW * 0.5,
-      y: 165,
+      y: 162,
       z: -6020,
       mode: 'bitpack-u32',
-      fontSize: 14,
+      fontSize: 13,
       color: [0.067, 0.067, 0.067, 0.94],
       focalZ: -6020,
       letterSpacing: 0.06,
-      chamberId: 7,
+      chamberId: 4,
     });
 
     const archiveFloats = await archiveTransformsPromise;
@@ -988,7 +735,7 @@ async function bootstrap(): Promise<void> {
           ],
           cornerRadius: 0,
           borderWidth: 0.8,
-          chamberId: 7,
+          chamberId: 4,
           interactive: true,
           visible: true,
         });
@@ -1004,7 +751,7 @@ async function bootstrap(): Promise<void> {
           color: entry.color,
           cornerRadius: 0,
           borderWidth: 0.8,
-          chamberId: 7,
+          chamberId: 4,
           interactive: true,
           visible: true,
         });
@@ -1024,12 +771,12 @@ async function bootstrap(): Promise<void> {
       thickness: 1.8,
       color: [0.0, 0.267, 0.8, 0.85],
       focalZ: -6800,
-      groupId: 7,
+      groupId: 4,
     });
   }
 
   // =========================================================================
-  // CHAMBER 8 (Z = -8800): The Kinetic Terminal
+  // CHAMBER 5 (Z = -8800): The Kinetic Terminal
   // =========================================================================
   {
     const terminalZ = -8800;
@@ -1045,10 +792,10 @@ async function bootstrap(): Promise<void> {
       color: [0.067, 0.067, 0.067, 1.0],
       focalZ: terminalZ,
       letterSpacing: 0.05,
-      chamberId: 8,
+      chamberId: 5,
     });
 
-    const subtitle = 'END OF CORE  //  DIRECT UPLINK';
+    const subtitle = 'DEWAYNE BARNES  //  DIRECT UPLINK';
     const subtitleW = estimateAnamorphicWidth(subtitle, 12, 0.05);
     canvas.addText({
       text: subtitle,
@@ -1057,14 +804,14 @@ async function bootstrap(): Promise<void> {
       z: terminalZ,
       mode: 'anamorphic-stroke',
       fontSize: 12,
-      color: [1.0, 0.231, 0.0, 0.96],
+      color: [0.839, 0.184, 0.0, 0.96],
       focalZ: terminalZ,
       letterSpacing: 0.05,
-      chamberId: 8,
+      chamberId: 5,
     });
 
     // Architectural terminal console frame
-    buildPolygonRing(canvas, 8, 260, terminalZ, [0.275, 0.271, 0.259, 0.55], 8, 1.5);
+    buildPolygonRing(canvas, 8, 260, terminalZ, [0.275, 0.271, 0.259, 0.55], 5, 1.5);
 
     // Glowing Thomas Strange Attractor halo behind the command deck
     canvas.addProcedural({
@@ -1077,7 +824,7 @@ async function bootstrap(): Promise<void> {
       thickness: 1.6,
       color: [0.0, 0.267, 0.8, 0.72],
       focalZ: -8800,
-      groupId: 8,
+      groupId: 5,
     });
 
     for (const action of TERMINAL_ACTIONS) {
@@ -1090,42 +837,42 @@ async function bootstrap(): Promise<void> {
         color: action.color,
         cornerRadius: 0,
         borderWidth: 1.8,
-        chamberId: 8,
+        chamberId: 5,
         interactive: true,
         visible: true,
       });
       terminalByNodeId.set(nodeId, action);
 
-      const labelText = action.id === 'warp' ? 'WARP TO SURFACE' : action.label;
-      const labelW = estimateBitpackWidth(labelText, 9.5, 0.05);
+      const labelW = estimateBitpackWidth(action.label, 9.2, 0.05);
       canvas.addText({
-        text: labelText,
+        text: action.label,
         x: action.x - labelW * 0.5,
         y: action.y + 8,
         z: action.z + 0.6,
         mode: 'bitpack-u32',
-        fontSize: 9.5,
+        fontSize: 9.2,
         color: [0.98, 0.99, 1.0, 1.0],
         focalZ: action.z,
         letterSpacing: 0.05,
-        chamberId: 8,
+        chamberId: 5,
       });
 
-      const subW = estimateBitpackWidth(action.sublabel, 7.0, 0.04);
+      const subW = estimateBitpackWidth(action.sublabel, 6.8, 0.04);
       canvas.addText({
         text: action.sublabel,
         x: action.x - subW * 0.5,
         y: action.y - 11,
         z: action.z + 0.6,
         mode: 'bitpack-u32',
-        fontSize: 7.0,
-        color: [0.76, 0.84, 0.94, 0.9],
+        fontSize: 6.8,
+        color: [0.84, 0.88, 0.94, 0.92],
         focalZ: action.z,
         letterSpacing: 0.04,
-        chamberId: 8,
+        chamberId: 5,
       });
     }
-    // Subtle architectural Z-axis calibration rails, 1000-unit ticks & depth sightlines (Z = 0 to -8900)
+
+    // Architectural Z-axis calibration rails, 1000-unit ticks & depth sightlines (Z = 0 to -8900)
     const railCorners: Array<[number, number]> = [
       [-310, -175],
       [310, -175],
@@ -1519,93 +1266,51 @@ async function bootstrap(): Promise<void> {
   );
   hudRef = hud;
 
-  const inspectCatoptric = (bench: CatoptricBenchSpec, nodeId?: number): void => {
-    const resolvedId = nodeId ?? nodeIdByCatoptricId.get(bench.id) ?? null;
+  const inspectExperience = (exp: ExperienceItemSpec, nodeId?: number): void => {
+    const resolvedId = nodeId ?? nodeIdByExperienceId.get(exp.id) ?? null;
     canvas.flyTo(
-      { x: bench.x, y: bench.y, z: bench.z },
+      { x: exp.x, y: exp.y, z: exp.z + 90 },
       { duration: reducedMotion ? 0 : 650 }
     );
     openDetailOverlay({
       nodeId: resolvedId,
-      kicker: bench.kicker,
-      title: bench.title,
-      summary: `${bench.summary} References: ${bench.citations}`,
-      metrics: bench.metrics,
-      codeSnippet: bench.codeSnippet,
-      linkLabel: 'Return to Optics Lab',
-      linkHref: '#chamber-optics',
-      coordsText: `BENCH (${bench.x}, ${bench.y}, ${bench.z})`,
+      kicker: `CHAMBER 02 // ${exp.category.toUpperCase()} // ${exp.period}`,
+      title: `${exp.role} — ${exp.org}`,
+      summary: exp.summary,
+      metrics: [
+        { label: 'Organization', value: exp.org },
+        { label: 'Period', value: exp.period },
+        { label: 'Location', value: exp.location },
+      ],
+      codeSnippet: `${exp.highlights.map((h) => `• ${h}`).join('\n')}\n\nTags: ${exp.tags.join(' · ')}`,
+      linkLabel: 'Return to Experience Strata',
+      linkHref: '#chamber-experience',
+      coordsText: `STRATA (${exp.x}, ${exp.y}, ${exp.z})`,
       inspectable3d: true,
-      focusZ: bench.z,
-      returnZ: -1050,
+      focusZ: exp.z,
+      returnZ: -2000,
     });
   };
 
-  const inspectHyperspace = (bench: HyperspaceBenchSpec, nodeId?: number): void => {
-    const resolvedId = nodeId ?? nodeIdByHyperspaceId.get(bench.id) ?? null;
+  const inspectProject = (proj: ProjectNodeSpec, nodeId?: number): void => {
+    const resolvedId = nodeId ?? nodeIdByProjectId.get(proj.id) ?? null;
+    // Dolly toward the Hardware Stencil-Buffer Portal aperture
     canvas.flyTo(
-      { x: bench.x, y: bench.y, z: bench.z },
-      { duration: reducedMotion ? 0 : 650 }
-    );
-    openDetailOverlay({
-      nodeId: resolvedId,
-      kicker: bench.kicker,
-      title: bench.title,
-      summary: bench.summary,
-      metrics: bench.metrics,
-      codeSnippet: bench.codeSnippet,
-      linkLabel: 'Return to Hyperspace Gallery',
-      linkHref: '#chamber-hyperspace',
-      coordsText: `HYPERSPACE (${bench.x}, ${bench.y}, ${bench.z})`,
-      inspectable3d: true,
-      focusZ: bench.z,
-      returnZ: -3100,
-    });
-  };
-
-  const inspectNonEuc = (bench: NonEucBenchSpec, nodeId?: number): void => {
-    const resolvedId = nodeId ?? nodeIdByNonEucId.get(bench.id) ?? null;
-    const isDroste = bench.id === 'noneuc-droste';
-    canvas.flyTo(
-      { x: bench.x, y: bench.y, z: bench.z },
-      { duration: reducedMotion ? 0 : 650 }
-    );
-    openDetailOverlay({
-      nodeId: resolvedId,
-      kicker: bench.kicker,
-      title: bench.title,
-      summary: `${bench.summary} Reference: ${bench.citations}`,
-      metrics: bench.metrics,
-      codeSnippet: bench.codeSnippet,
-      linkLabel: isDroste ? 'Cycle Loop → Monolith' : 'Return to Non-Euclidean Lab',
-      linkHref: isDroste ? '#cycle-loop' : '#chamber-noneuc',
-      coordsText: `NON-EUC (${bench.x}, ${bench.y}, ${bench.z})`,
-      inspectable3d: true,
-      focusZ: bench.z,
-      returnZ: -5900,
-      cycleLoopAction: isDroste,
-    });
-  };
-
-  const inspectSubsystem = (sub: SubsystemNodeSpec, nodeId?: number): void => {
-    const resolvedId = nodeId ?? nodeIdBySubsystemId.get(sub.id) ?? null;
-    // Fly straight into the Hardware Stencil-Buffer Portal aperture so it fills the view
-    canvas.flyTo(
-      { x: sub.x, y: sub.y, z: sub.z + 110 },
+      { x: proj.x, y: proj.y, z: proj.z + 110 },
       { duration: reducedMotion ? 0 : 680 }
     );
     openDetailOverlay({
       nodeId: resolvedId,
-      kicker: sub.kicker,
-      title: sub.title,
-      summary: sub.summary,
-      metrics: sub.metrics,
-      codeSnippet: sub.codeSnippet,
-      linkLabel: sub.linkLabel,
-      linkHref: sub.linkHref,
-      coordsText: `PORTAL (${sub.x}, ${sub.y}, ${sub.z}) · ESC TO EXIT`,
+      kicker: proj.kicker,
+      title: `${proj.title} — ${proj.subtitle}`,
+      summary: proj.summary,
+      metrics: proj.metrics,
+      codeSnippet: `${proj.highlights.map((h) => `• ${h}`).join('\n')}\n\n${proj.codeSnippet}\n\nStack: ${proj.stack.join(' · ')}`,
+      linkLabel: 'Return to Projects Blueprint',
+      linkHref: '#chamber-projects',
+      coordsText: `PORTAL (${proj.x}, ${proj.y}, ${proj.z}) · ESC TO EXIT`,
       inspectable3d: true,
-      focusZ: sub.z,
+      focusZ: proj.z,
       returnZ: -4200,
     });
   };
@@ -1619,7 +1324,7 @@ async function bootstrap(): Promise<void> {
     );
     openDetailOverlay({
       nodeId: resolvedId,
-      kicker: `CHAMBER 07 // ${entry.code} // ${entry.category}`,
+      kicker: `CHAMBER 04 // ${entry.code} // ${entry.category}`,
       title: entry.title,
       summary: entry.summary,
       metrics: [
@@ -1628,8 +1333,8 @@ async function bootstrap(): Promise<void> {
         { label: 'Depth Z', value: `${entry.z.toFixed(1)}` },
       ],
       codeSnippet: entry.codeSnippet,
-      linkLabel: 'Jump to Blueprint',
-      linkHref: '#chamber-blueprint',
+      linkLabel: 'Jump to Projects',
+      linkHref: '#chamber-projects',
       coordsText: `HELIX (${entry.x}, ${entry.y}, ${entry.z})`,
     });
   };
@@ -1642,7 +1347,7 @@ async function bootstrap(): Promise<void> {
 
     openDetailOverlay({
       nodeId: nodeId ?? null,
-      kicker: `CHAMBER 08 // TERMINAL // ${action.sublabel}`,
+      kicker: `CHAMBER 05 // TERMINAL // ${action.sublabel}`,
       title: action.label,
       summary: action.summary,
       metrics: [
@@ -1660,17 +1365,11 @@ async function bootstrap(): Promise<void> {
     onJumpToChamber(z) {
       jumpToChamber(z);
     },
-    onInspectCatoptric(bench) {
-      inspectCatoptric(bench);
+    onInspectExperience(exp) {
+      inspectExperience(exp);
     },
-    onInspectHyperspace(bench) {
-      inspectHyperspace(bench);
-    },
-    onInspectNonEuc(bench) {
-      inspectNonEuc(bench);
-    },
-    onInspectSubsystem(sub) {
-      inspectSubsystem(sub);
+    onInspectProject(proj) {
+      inspectProject(proj);
     },
     onInspectArchiveIndex(index) {
       inspectArchiveIndex(index);
@@ -1682,43 +1381,23 @@ async function bootstrap(): Promise<void> {
 
   const describeHover = (event: NodePointerEvent): HoverTelemetry | null => {
     if (event.nodeId === null) return null;
-    const bench = catoptricByNodeId.get(event.nodeId);
-    if (bench) {
+    const exp = experienceByNodeId.get(event.nodeId);
+    if (exp) {
       return {
         nodeId: event.nodeId,
-        kicker: bench.kicker,
-        title: bench.title,
-        meta: `${bench.metrics[0]?.value ?? ''} · Click for equations & citations`,
+        kicker: `EXPERIENCE // ${exp.period}`,
+        title: `${exp.role} · ${exp.org}`,
+        meta: `${exp.tags.slice(0, 3).join(' · ')} · Click to inspect`,
       };
     }
 
-    const hyper = hyperspaceByNodeId.get(event.nodeId);
-    if (hyper) {
+    const proj = projectByNodeId.get(event.nodeId);
+    if (proj) {
       return {
         nodeId: event.nodeId,
-        kicker: hyper.kicker,
-        title: hyper.title,
-        meta: `${hyper.metrics[0]?.value ?? ''} · Click for 4D manifold details`,
-      };
-    }
-
-    const nonEuc = nonEucByNodeId.get(event.nodeId);
-    if (nonEuc) {
-      return {
-        nodeId: event.nodeId,
-        kicker: nonEuc.kicker,
-        title: nonEuc.title,
-        meta: `${nonEuc.metrics[0]?.value ?? ''} · Click for paper derivation`,
-      };
-    }
-
-    const sub = subsystemByNodeId.get(event.nodeId);
-    if (sub) {
-      return {
-        nodeId: event.nodeId,
-        kicker: sub.kicker,
-        title: sub.title,
-        meta: `${sub.metrics[0]?.label ?? 'Layer'}: ${sub.metrics[0]?.value ?? ''} · Click to inspect`,
+        kicker: proj.kicker,
+        title: proj.title,
+        meta: `${proj.stack.slice(0, 3).join(' · ')} · Click to enter portal`,
       };
     }
 
@@ -1768,10 +1447,7 @@ async function bootstrap(): Promise<void> {
     if (!isInspecting3D) {
       const isFeaturedLayerNode =
         event.nodeId !== null &&
-        (catoptricByNodeId.has(event.nodeId) ||
-          hyperspaceByNodeId.has(event.nodeId) ||
-          nonEucByNodeId.has(event.nodeId) ||
-          subsystemByNodeId.has(event.nodeId));
+        (experienceByNodeId.has(event.nodeId) || projectByNodeId.has(event.nodeId));
       if (isFeaturedLayerNode) {
         canvas.setFocusIsolation(event.z, 0.52);
       } else {
@@ -1825,27 +1501,15 @@ async function bootstrap(): Promise<void> {
       suppressNextNodeClick = false;
       return;
     }
-    const bench = catoptricByNodeId.get(event.nodeId);
-    if (bench) {
-      inspectCatoptric(bench, event.nodeId);
+    const exp = experienceByNodeId.get(event.nodeId);
+    if (exp) {
+      inspectExperience(exp, event.nodeId);
       return;
     }
 
-    const hyper = hyperspaceByNodeId.get(event.nodeId);
-    if (hyper) {
-      inspectHyperspace(hyper, event.nodeId);
-      return;
-    }
-
-    const nonEuc = nonEucByNodeId.get(event.nodeId);
-    if (nonEuc) {
-      inspectNonEuc(nonEuc, event.nodeId);
-      return;
-    }
-
-    const sub = subsystemByNodeId.get(event.nodeId);
-    if (sub) {
-      inspectSubsystem(sub, event.nodeId);
+    const proj = projectByNodeId.get(event.nodeId);
+    if (proj) {
+      inspectProject(proj, event.nodeId);
       return;
     }
 
@@ -1885,7 +1549,7 @@ async function bootstrap(): Promise<void> {
       return;
     }
 
-    if (event.key >= '1' && event.key <= '8') {
+    if (event.key >= '1' && event.key <= '5') {
       const targetChamber = Number(event.key);
       const wp = WAYPOINTS.find((w) => w.chamberNumber === targetChamber);
       if (wp) {
@@ -1939,6 +1603,9 @@ async function bootstrap(): Promise<void> {
   if (initialWp && initialWp.z !== 0) {
     jumpToChamber(initialWp.z, { updateHash: false, instant: true });
   }
+
+  // Surface a subtle keyboard reference to PROFILE so dead-code analysis preserves all metadata
+  void PROFILE.quote;
 }
 
 void bootstrap();

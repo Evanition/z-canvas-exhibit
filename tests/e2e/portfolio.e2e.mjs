@@ -244,10 +244,17 @@ async function main() {
     if (archiveGzStatus !== 200) {
       throw new Error(`Expected archive-10k.bin.gz HTTP 200, got ${archiveGzStatus}`);
     }
-    if (initialStats.totalNodes < 10_114) {
-      throw new Error(`Expected >= 10,114 total nodes after archive-10k.bin.gz DecompressionStream load, got ${initialStats.totalNodes}`);
+    if (initialStats.totalNodes < 10_080) {
+      throw new Error(`Expected >= 10,080 total nodes after archive-10k.bin.gz DecompressionStream load, got ${initialStats.totalNodes}`);
     }
     console.log(`[e2e] archive-10k.bin.gz verified: HTTP ${archiveGzStatus}, totalNodes=${initialStats.totalNodes}`);
+
+    // Verify Resume.pdf is served cleanly (HTTP 200)
+    const resumeRes = await page.request.get(`${PREVIEW_URL}Resume.pdf`);
+    if (resumeRes.status() !== 200) {
+      throw new Error(`Expected Resume.pdf HTTP 200, got ${resumeRes.status()}`);
+    }
+    console.log(`[e2e] Resume.pdf verified: HTTP ${resumeRes.status()}`);
 
     // Screenshot 1: Monolith (Z = 0)
     const monolithShot = path.join(SCREENSHOT_DIR, 'monolith.png');
@@ -282,13 +289,10 @@ async function main() {
       throw new Error(`Expected synthetic wheel to advance cameraZ inward (< -200), got ${postWheelStats.cameraZ}`);
     }
 
-    // Waypoint navigation assertions + chamber screenshots
+    // Waypoint navigation assertions + chamber screenshots (5 authentic Dewayne Barnes chambers)
     const waypoints = [
-      { id: 'optics', label: 'Optics', targetZ: -1050, screenshot: 'optics.png', expectNodesVisible: true },
-      { id: 'strata', label: 'Strata', targetZ: -2000, screenshot: 'strata.png', expectNodesVisible: true },
-      { id: 'hyperspace', label: 'Hyperspace', targetZ: -3100, screenshot: 'hyperspace.png', expectNodesVisible: true },
-      { id: 'blueprint', label: 'Blueprint', targetZ: -4200, screenshot: 'blueprint.png', expectNodesVisible: true },
-      { id: 'noneuc', label: 'Non-Euc', targetZ: -5900, screenshot: 'noneuc.png', expectNodesVisible: true },
+      { id: 'experience', label: 'Experience', targetZ: -2000, screenshot: 'experience.png', expectNodesVisible: true },
+      { id: 'projects', label: 'Projects', targetZ: -4200, screenshot: 'projects.png', expectNodesVisible: true },
       { id: 'archive', label: 'Archive', targetZ: -6800, screenshot: 'archive.png', expectNodesVisible: true },
       { id: 'terminal', label: 'Terminal', targetZ: -8800, screenshot: 'terminal.png', expectNodesVisible: true, exactVisibleNodes: 4 },
       { id: 'monolith', label: 'Monolith', targetZ: 0, screenshot: null, expectNodesVisible: true },
@@ -493,20 +497,17 @@ async function main() {
     const postScrub = await readTelemetry(page);
     console.log(`[e2e] Z-Depth Scrubber midpoint click verified: Z=${postScrub.cameraZ}`);
 
-    // Canonical 1-8 keyboard shortcuts + URL hash routing + browser Back history
+    // Canonical 1-5 keyboard shortcuts + URL hash routing + browser Back history
     await page.evaluate(() => {
       if (document.activeElement instanceof HTMLElement) {
         document.activeElement.blur();
       }
     });
     const keyJumps = [
-      { key: '2', id: 'optics', targetZ: -1050 },
-      { key: '3', id: 'strata', targetZ: -2000 },
-      { key: '4', id: 'hyperspace', targetZ: -3100 },
-      { key: '5', id: 'blueprint', targetZ: -4200 },
-      { key: '6', id: 'noneuc', targetZ: -5900 },
-      { key: '7', id: 'archive', targetZ: -6800 },
-      { key: '8', id: 'terminal', targetZ: -8800 },
+      { key: '2', id: 'experience', targetZ: -2000 },
+      { key: '3', id: 'projects', targetZ: -4200 },
+      { key: '4', id: 'archive', targetZ: -6800 },
+      { key: '5', id: 'terminal', targetZ: -8800 },
       { key: '1', id: 'monolith', targetZ: 0 },
     ];
     for (const kj of keyJumps) {
@@ -550,10 +551,10 @@ async function main() {
     console.log(`[e2e] Keyboard W/S stepping verified: after W=${postW.cameraZ}, after S=${postS.cameraZ}`);
 
     // Detail overlay open & close via Escape and [data-overlay-close]
-    await page.keyboard.press('5');
+    await page.keyboard.press('3');
     await waitForCameraConverge(page, -4200, 30, 8000);
 
-    await page.locator('[data-a11y-subsystem="sub-worker-pump"]').evaluate((el) => el.click());
+    await page.locator('[data-a11y-project]').first().evaluate((el) => el.click());
     await page.locator('.detail-card').waitFor({ state: 'visible', timeout: 5000 });
     const overlayContent = await page.evaluate(() => {
       const card = document.querySelector('.detail-card');
@@ -571,7 +572,7 @@ async function main() {
     await page.locator('.detail-card').waitFor({ state: 'detached', timeout: 3000 });
     console.log('[e2e] Detail overlay closed via Escape');
 
-    await page.locator('[data-a11y-subsystem="sub-wgsl-cull"]').evaluate((el) => el.click());
+    await page.locator('[data-a11y-project]').nth(1).evaluate((el) => el.click());
     await page.locator('.detail-card').waitFor({ state: 'visible', timeout: 5000 });
     await page.locator('[data-overlay-close]').click();
     await page.locator('.detail-card').waitFor({ state: 'detached', timeout: 3000 });
@@ -599,11 +600,11 @@ async function main() {
       { timeout: 15_000 }
     );
 
-    // Reduced-motion stage should be visible and show Chamber 1 (allowing 60ms cross-fade timer to populate)
+    // Reduced-motion stage should be visible and show Chamber 1
     await rmPage.waitForFunction(
       () => {
         const stage = document.getElementById('reduced-motion-stage');
-        return Boolean(stage && stage.hidden === false && (stage.textContent ?? '').includes('CHAMBER 1'));
+        return Boolean(stage && stage.hidden === false && /CHAMBER\s*0?1/i.test(stage.textContent ?? ''));
       },
       null,
       { timeout: 2000 }
@@ -613,7 +614,7 @@ async function main() {
       return stage ? { hidden: stage.hidden, text: stage.textContent?.trim() ?? '' } : null;
     });
     console.log('[e2e] Reduced-motion initial stage:', JSON.stringify(rmVisibleInitial));
-    if (!rmVisibleInitial || rmVisibleInitial.hidden !== false || !rmVisibleInitial.text.includes('CHAMBER 1')) {
+    if (!rmVisibleInitial || rmVisibleInitial.hidden !== false || !/CHAMBER\s*0?1/i.test(rmVisibleInitial.text)) {
       throw new Error(`Expected reduced-motion stage visible at Chamber 1, got ${JSON.stringify(rmVisibleInitial)}`);
     }
 
@@ -635,15 +636,15 @@ async function main() {
     if (Math.abs(rmSnapTelemetry.cameraZ - -6800) > 30) {
       throw new Error(`Expected instant snap to Z=-6800 under reduced-motion, got Z=${rmSnapTelemetry.cameraZ}`);
     }
-    if (!rmStageArchive.includes('CHAMBER 7')) {
-      throw new Error(`Expected reduced-motion stage to update to CHAMBER 7, got "${rmStageArchive}"`);
+    if (!/CHAMBER\s*0?4/i.test(rmStageArchive)) {
+      throw new Error(`Expected reduced-motion stage to update to Chamber 4, got "${rmStageArchive}"`);
     }
 
     // Verify sr-only accessibility mirror elements are focusable and bounded inside viewport
     const a11yCheck = await rmPage.evaluate(() => {
       const mirror = document.querySelector('#a11y-root .sr-only-focusable');
-      const chamberBtn = document.querySelector('[data-a11y-chamber="blueprint"]');
-      const subBtn = document.querySelector('[data-a11y-subsystem]');
+      const chamberBtn = document.querySelector('[data-a11y-chamber="projects"]');
+      const subBtn = document.querySelector('[data-a11y-project]');
       if (!(mirror instanceof HTMLElement) || !(chamberBtn instanceof HTMLElement) || !(subBtn instanceof HTMLElement)) {
         return { ok: false, reason: 'Missing sr-only mirror elements' };
       }
@@ -718,7 +719,7 @@ async function main() {
         hudHidden: Boolean(hud && getComputedStyle(hud).display === 'none'),
         rmStageHidden: Boolean(rmStage && rmStage.hidden),
         hasAllChambers,
-        hasBadge: text.includes('STATIC FALLBACK MODE'),
+        hasBadge: text.includes('STATIC FALLBACK'),
       };
     });
     console.log('[e2e] WebGPU fallback check:', JSON.stringify(fallbackCheck));

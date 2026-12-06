@@ -76,8 +76,8 @@ export function createHud(
     typeof window.matchMedia === 'function' &&
     window.matchMedia('(pointer: coarse)').matches;
   const standbyHoverTitle = isTouchCoarse
-    ? 'Tap a Blueprint or Archive Node'
-    : 'Hover a Blueprint or Archive Node';
+    ? 'Tap a Role, Project, or Archive Node'
+    : 'Hover a Role, Project, or Archive Node';
 
   const Z_SCRUB_MAX_DEPTH = 8950;
   const FRUSTUM_SPAN = 2050;
@@ -95,15 +95,15 @@ export function createHud(
   ).join('');
 
   const blueprintLeftPct = zToPct(-4000);
-  const blueprintWidthPct = zToPct(-5200) - blueprintLeftPct;
+  const blueprintWidthPct = zToPct(-4800) - blueprintLeftPct;
   const archiveLeftPct = zToPct(-6000);
   const archiveWidthPct = zToPct(-7800) - archiveLeftPct;
 
   container.innerHTML = `
     <div class="hud-top">
       <div class="hud-brand">
-        <span class="hud-brand-eyebrow">Z-CANVAS // SPATIAL ENGINE</span>
-        <span class="hud-brand-title">The Depth-First Exhibit</span>
+        <span class="hud-brand-eyebrow">ML &amp; SYSTEMS · UPENN</span>
+        <span class="hud-brand-title">Dewayne Barnes // Z-Canvas</span>
       </div>
 
       <div class="hud-telemetry" role="status" aria-label="Canvas Telemetry">
@@ -195,7 +195,7 @@ export function createHud(
           <span
             class="scrubber-span scrubber-span--blueprint"
             style="left: ${blueprintLeftPct.toFixed(2)}%; width: ${blueprintWidthPct.toFixed(2)}%;"
-            title="Blueprint Span (Z: -4000 to -5200)"
+            title="Projects Span (Z: -4000 to -4800)"
           ></span>
           <span
             class="scrubber-span scrubber-span--archive"
@@ -223,11 +223,11 @@ export function createHud(
             <span data-hover-id>--</span>
           </div>
           <div class="hud-hover-title" data-hover-title>${standbyHoverTitle}</div>
-          <div class="hud-hover-meta" data-hover-meta>10,080+ interactive nodes indexed across Z = 0 to -9000</div>
+          <div class="hud-hover-meta" data-hover-meta>10,080+ indexed nodes · Dewayne Barnes (UPenn CS '25)</div>
         </div>
 
         <div class="hud-hints" aria-hidden="true">
-          Scroll / W·S / ↑·↓: Z · 1–8: Chambers · I: Invert · M: Metric · A: Audio · Space: Ping
+          Scroll / W·S / ↑·↓: Z · 1–5: Chambers · I: Invert · M: Metric · A: Audio · Space: Ping
         </div>
       </div>
     </div>
@@ -401,7 +401,7 @@ export function createHud(
       hoverKickerEl.textContent = 'NODE TELEMETRY // STANDBY';
       hoverIdEl.textContent = '--';
       hoverTitleEl.textContent = standbyHoverTitle;
-      hoverMetaEl.textContent = '10,080+ interactive nodes indexed across Z = 0 to -9000';
+      hoverMetaEl.textContent = "10,080+ indexed nodes · Dewayne Barnes (UPenn CS '25)";
       return;
     }
     hoverKickerEl.textContent = info.kicker;

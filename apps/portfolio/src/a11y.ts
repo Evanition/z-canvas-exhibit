@@ -1,37 +1,24 @@
 import {
-  ARCHITECTURE_LAYERS,
-  ARCHIVE_COUNT,
   ARCHIVE_HIGHLIGHTS,
-  CATOPTRIC_BENCHES,
-  CATOPTRIC_SPHERICAL_SUMMARY,
-  HYPERSPACE_24CELL_SUMMARY,
-  HYPERSPACE_BENCHES,
-  MILESTONES,
+  EXPERIENCES,
+  HOBBIES,
   MONOLITH_COPY,
-  NON_EUC_BENCHES,
-  NON_EUC_PAPERS_SUMMARY,
+  PROFILE,
+  PROJECT_TIERS,
+  SKILL_GROUPS,
   TERMINAL_ACTIONS,
   WAYPOINTS,
-  type CatoptricBenchSpec,
-  type ChamberId,
-  type HyperspaceBenchSpec,
-  type NonEucBenchSpec,
-  type SubsystemNodeSpec,
+  type ExperienceItemSpec,
+  type ProjectNodeSpec,
   type TerminalActionSpec,
 } from './content.js';
 
-export interface A11yMirrorCallbacks {
-  onJumpToChamber: (z: number, id: ChamberId) => void;
-  onInspectCatoptric: (spec: CatoptricBenchSpec) => void;
-  onInspectHyperspace: (spec: HyperspaceBenchSpec) => void;
-  onInspectNonEuc: (spec: NonEucBenchSpec) => void;
-  onInspectSubsystem: (spec: SubsystemNodeSpec) => void;
+export interface A11yCallbacks {
+  onJumpToChamber: (z: number) => void;
+  onInspectExperience: (exp: ExperienceItemSpec) => void;
+  onInspectProject: (project: ProjectNodeSpec) => void;
   onInspectArchiveIndex: (index: number) => void;
-  onTriggerTerminalAction: (spec: TerminalActionSpec) => void;
-}
-
-function getWaypoint(id: ChamberId) {
-  return WAYPOINTS.find((w) => w.id === id) ?? WAYPOINTS[0]!;
+  onTriggerTerminalAction: (action: TerminalActionSpec) => void;
 }
 
 function escapeHtml(text: string): string {
@@ -43,41 +30,49 @@ function escapeHtml(text: string): string {
     .replaceAll("'", '&#39;');
 }
 
-export function mountA11yMirror(
-  container: HTMLElement,
-  callbacks: A11yMirrorCallbacks
-): void {
+function getWaypoint(id: (typeof WAYPOINTS)[number]['id']): (typeof WAYPOINTS)[number] {
+  const found = WAYPOINTS.find((wp) => wp.id === id);
+  if (!found) {
+    throw new Error(`Missing waypoint spec for ${id}`);
+  }
+  return found;
+}
+
+export function mountA11yMirror(container: HTMLElement, callbacks: A11yCallbacks): void {
   const navItems = WAYPOINTS.map(
     (wp) =>
-      `<li><button type="button" data-a11y-chamber="${wp.id}" data-a11y-z="${wp.z}">${wp.chamberNumber}. ${escapeHtml(wp.label)} (Z = ${wp.z})</button></li>`
+      `<li><button type="button" data-a11y-chamber="${wp.id}" data-z="${wp.z}">${escapeHtml(wp.title)}</button></li>`
   ).join('');
 
-  const milestonesHtml = MILESTONES.map(
-    (m) => `
+  const experiencesHtml = EXPERIENCES.map(
+    (exp) => `
       <article>
-        <h4>${escapeHtml(m.year)} — ${escapeHtml(m.role)} (Z = ${m.z})</h4>
-        <p><strong>${escapeHtml(m.highlight)}:</strong> ${escapeHtml(m.details)}</p>
+        <h4>${escapeHtml(exp.role)} — ${escapeHtml(exp.org)} (${escapeHtml(exp.period)})</h4>
+        <p>${escapeHtml(exp.summary)}</p>
+        <ul>${exp.highlights.map((h) => `<li>${escapeHtml(h)}</li>`).join('')}</ul>
+        <p><em>${escapeHtml(exp.tags.join(' · '))}</em></p>
+        <button type="button" data-a11y-exp="${exp.id}">Inspect ${escapeHtml(exp.shortLabel)}</button>
       </article>
     `
   ).join('');
 
-  const layersHtml = ARCHITECTURE_LAYERS.map((layer) => {
-    const subs = layer.subsystems
+  const tiersHtml = PROJECT_TIERS.map((tier) => {
+    const cards = tier.projects
       .map(
-        (sub) => `
+        (proj) => `
         <li>
-          <button type="button" data-a11y-subsystem="${sub.id}">
-            Inspect ${escapeHtml(sub.title)} (Z = ${sub.z})
+          <button type="button" data-a11y-project="${proj.id}">
+            Inspect ${escapeHtml(proj.title)} — ${escapeHtml(proj.subtitle)} (Z = ${proj.z})
           </button>
-          <p>${escapeHtml(sub.summary)}</p>
+          <p>${escapeHtml(proj.summary)} (${escapeHtml(proj.stack.join(', '))})</p>
         </li>`
       )
       .join('');
     return `
-      <section aria-label="${escapeHtml(layer.name)}">
-        <h4>${escapeHtml(layer.name)} (Z = ${layer.z})</h4>
-        <p>${escapeHtml(layer.description)}</p>
-        <ul>${subs}</ul>
+      <section aria-label="${escapeHtml(tier.name)}">
+        <h4>${escapeHtml(tier.name)} (Z = ${tier.z})</h4>
+        <p>${escapeHtml(tier.subtitle)}</p>
+        <ul>${cards}</ul>
       </section>
     `;
   }).join('');
@@ -86,10 +81,15 @@ export function mountA11yMirror(
     (entry) => `
       <li>
         <button type="button" data-a11y-archive-index="${entry.index}">
-          ${escapeHtml(entry.code)} — ${escapeHtml(entry.title)} (Z = ${entry.z})
+          ${escapeHtml(entry.code)} — ${escapeHtml(entry.title)} (${escapeHtml(entry.metricValue)})
         </button>
       </li>
     `
+  ).join('');
+
+  const skillsHtml = SKILL_GROUPS.map(
+    (group) =>
+      `<li><strong>${escapeHtml(group.title)}:</strong> ${escapeHtml(group.items.join(', '))}</li>`
   ).join('');
 
   const terminalHtml = TERMINAL_ACTIONS.map((action) => {
@@ -99,53 +99,16 @@ export function mountA11yMirror(
     return `<li><button type="button" data-a11y-terminal="${action.id}">${escapeHtml(action.label)} — ${escapeHtml(action.sublabel)}</button></li>`;
   }).join('');
 
-  const opticsHtml = CATOPTRIC_BENCHES.map(
-    (bench) => `
-      <article>
-        <h4>${escapeHtml(bench.title)} (Z = ${bench.z})</h4>
-        <p>${escapeHtml(bench.summary)}</p>
-        <p><em>${escapeHtml(bench.citations)}</em></p>
-        <pre><code>${escapeHtml(bench.codeSnippet)}</code></pre>
-        <button type="button" data-a11y-optics="${bench.id}">Inspect ${escapeHtml(bench.label)}</button>
-      </article>
-    `
-  ).join('');
-
-  const hyperspaceHtml = HYPERSPACE_BENCHES.map(
-    (bench) => `
-      <article>
-        <h4>${escapeHtml(bench.title)} (Z = ${bench.z})</h4>
-        <p>${escapeHtml(bench.summary)}</p>
-        <pre><code>${escapeHtml(bench.codeSnippet)}</code></pre>
-        <button type="button" data-a11y-hyperspace="${bench.id}">Inspect ${escapeHtml(bench.label)}</button>
-      </article>
-    `
-  ).join('');
-
-  const nonEucHtml = NON_EUC_BENCHES.map(
-    (bench) => `
-      <article>
-        <h4>${escapeHtml(bench.title)} (Z = ${bench.z})</h4>
-        <p>${escapeHtml(bench.summary)}</p>
-        <p><em>${escapeHtml(bench.citations)}</em></p>
-        <pre><code>${escapeHtml(bench.codeSnippet)}</code></pre>
-        <button type="button" data-a11y-noneuc="${bench.id}">Inspect ${escapeHtml(bench.label)}</button>
-      </article>
-    `
-  ).join('');
-
   const wpMonolith = getWaypoint('monolith');
-  const wpOptics = getWaypoint('optics');
-  const wpStrata = getWaypoint('strata');
-  const wpHyperspace = getWaypoint('hyperspace');
-  const wpBlueprint = getWaypoint('blueprint');
-  const wpNonEuc = getWaypoint('noneuc');
+  const wpExperience = getWaypoint('experience');
+  const wpProjects = getWaypoint('projects');
   const wpArchive = getWaypoint('archive');
   const wpTerminal = getWaypoint('terminal');
 
   container.innerHTML = `
     <div class="sr-only sr-only-focusable" tabindex="0" role="region" aria-label="Accessible Semantic Portfolio Mirror">
-      <h1>The Depth-First Exhibit — Accessible Navigation</h1>
+      <h1>${escapeHtml(PROFILE.name)} — ${escapeHtml(PROFILE.title)}</h1>
+      <p>${escapeHtml(PROFILE.quote)} — ${escapeHtml(PROFILE.quoteAuthor)}</p>
       <p>${escapeHtml(MONOLITH_COPY.narrative)}</p>
 
       <nav aria-label="Jump to Spatial Chamber">
@@ -154,106 +117,81 @@ export function mountA11yMirror(
 
       <section id="a11y-chamber-monolith">
         <h2>${escapeHtml(wpMonolith.title)}</h2>
-        <p>${escapeHtml(MONOLITH_COPY.eyebrow)} — ${escapeHtml(MONOLITH_COPY.titleLine1)} ${escapeHtml(MONOLITH_COPY.titleLine2)}. ${escapeHtml(MONOLITH_COPY.tagline)}.</p>
+        <p>${escapeHtml(MONOLITH_COPY.eyebrow)} — ${escapeHtml(MONOLITH_COPY.titleLine1)} · ${escapeHtml(MONOLITH_COPY.titleLine2)}. ${escapeHtml(PROFILE.degree)}.</p>
       </section>
 
-      <section id="a11y-chamber-optics">
-        <h2>${escapeHtml(wpOptics.title)}</h2>
-        <p>${escapeHtml(CATOPTRIC_SPHERICAL_SUMMARY.summary)}</p>
-        ${opticsHtml}
+      <section id="a11y-chamber-experience">
+        <h2>${escapeHtml(wpExperience.title)}</h2>
+        ${experiencesHtml}
       </section>
 
-      <section id="a11y-chamber-strata">
-        <h2>${escapeHtml(wpStrata.title)}</h2>
-        ${milestonesHtml}
-      </section>
-
-      <section id="a11y-chamber-hyperspace">
-        <h2>${escapeHtml(wpHyperspace.title)}</h2>
-        <p>${escapeHtml(HYPERSPACE_24CELL_SUMMARY.summary)}</p>
-        ${hyperspaceHtml}
-      </section>
-
-      <section id="a11y-chamber-blueprint">
-        <h2>${escapeHtml(wpBlueprint.title)}</h2>
-        ${layersHtml}
-      </section>
-
-      <section id="a11y-chamber-noneuc">
-        <h2>${escapeHtml(wpNonEuc.title)}</h2>
-        <p>${escapeHtml(NON_EUC_PAPERS_SUMMARY.hatSummary)}</p>
-        <p>${escapeHtml(NON_EUC_PAPERS_SUMMARY.thurstonSummary)}</p>
-        ${nonEucHtml}
+      <section id="a11y-chamber-projects">
+        <h2>${escapeHtml(wpProjects.title)}</h2>
+        ${tiersHtml}
       </section>
 
       <section id="a11y-chamber-archive">
         <h2>${escapeHtml(wpArchive.title)}</h2>
-        <p>${ARCHIVE_COUNT.toLocaleString()} interactive Fibonacci helix archive entries spanning Z = -6000 to Z = -7800. Representative nodes:</p>
+        <p>10,080+ indexed artifacts spanning Z = -6000 to Z = -7800: archive experiments, field notes/hobbies, UPenn coursework, and engineering skills.</p>
         <ul>${archiveHtml}</ul>
+        <h3>Technical Skills</h3>
+        <ul>${skillsHtml}</ul>
+        <h3>UPenn Coursework</h3>
+        <p>${escapeHtml(PROFILE.coursework.join(' · '))}</p>
       </section>
 
       <section id="a11y-chamber-terminal">
         <h2>${escapeHtml(wpTerminal.title)}</h2>
+        <p>Direct contact: ${escapeHtml(PROFILE.emailPrimary)} / ${escapeHtml(PROFILE.emailPenn)}</p>
         <ul>${terminalHtml}</ul>
       </section>
     </div>
   `;
 
-  container.querySelectorAll<HTMLButtonElement>('[data-a11y-optics]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const bench = CATOPTRIC_BENCHES.find((b) => b.id === btn.dataset.a11yOptics);
-      if (bench) callbacks.onInspectCatoptric(bench);
-    });
-  });
+  container.addEventListener('click', (event) => {
+    const target = event.target as HTMLElement | null;
+    if (!target) return;
 
-  container.querySelectorAll<HTMLButtonElement>('[data-a11y-hyperspace]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const bench = HYPERSPACE_BENCHES.find((b) => b.id === btn.dataset.a11yHyperspace);
-      if (bench) callbacks.onInspectHyperspace(bench);
-    });
-  });
-
-  container.querySelectorAll<HTMLButtonElement>('[data-a11y-noneuc]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const bench = NON_EUC_BENCHES.find((b) => b.id === btn.dataset.a11yNoneuc);
-      if (bench) callbacks.onInspectNonEuc(bench);
-    });
-  });
-
-  container.querySelectorAll<HTMLButtonElement>('[data-a11y-chamber]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const id = btn.dataset.a11yChamber as ChamberId;
-      const z = Number(btn.dataset.a11yZ ?? 0);
-      callbacks.onJumpToChamber(z, id);
-    });
-  });
-
-  const subsystemMap = new Map<string, SubsystemNodeSpec>();
-  for (const layer of ARCHITECTURE_LAYERS) {
-    for (const sub of layer.subsystems) {
-      subsystemMap.set(sub.id, sub);
+    const chamberBtn = target.closest<HTMLButtonElement>('[data-a11y-chamber]');
+    if (chamberBtn) {
+      callbacks.onJumpToChamber(Number(chamberBtn.dataset.z ?? 0));
+      return;
     }
-  }
 
-  container.querySelectorAll<HTMLButtonElement>('[data-a11y-subsystem]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const spec = subsystemMap.get(btn.dataset.a11ySubsystem ?? '');
-      if (spec) callbacks.onInspectSubsystem(spec);
-    });
-  });
+    const expBtn = target.closest<HTMLButtonElement>('[data-a11y-exp]');
+    if (expBtn) {
+      const id = expBtn.dataset.a11yExp;
+      const found = EXPERIENCES.find((e) => e.id === id);
+      if (found) callbacks.onInspectExperience(found);
+      return;
+    }
 
-  container.querySelectorAll<HTMLButtonElement>('[data-a11y-archive-index]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const idx = Number(btn.dataset.a11yArchiveIndex ?? 0);
+    const projBtn = target.closest<HTMLButtonElement>('[data-a11y-project]');
+    if (projBtn) {
+      const id = projBtn.dataset.a11yProject;
+      for (const tier of PROJECT_TIERS) {
+        const found = tier.projects.find((p) => p.id === id);
+        if (found) {
+          callbacks.onInspectProject(found);
+          return;
+        }
+      }
+      return;
+    }
+
+    const archiveBtn = target.closest<HTMLButtonElement>('[data-a11y-archive-index]');
+    if (archiveBtn) {
+      const idx = Number(archiveBtn.dataset.a11yArchiveIndex ?? 0);
       callbacks.onInspectArchiveIndex(idx);
-    });
-  });
+      return;
+    }
 
-  container.querySelectorAll<HTMLButtonElement>('[data-a11y-terminal]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const spec = TERMINAL_ACTIONS.find((a) => a.id === btn.dataset.a11yTerminal);
-      if (spec) callbacks.onTriggerTerminalAction(spec);
-    });
+    const termBtn = target.closest<HTMLButtonElement>('[data-a11y-terminal]');
+    if (termBtn) {
+      const id = termBtn.dataset.a11yTerminal;
+      const found = TERMINAL_ACTIONS.find((t) => t.id === id);
+      if (found) callbacks.onTriggerTerminalAction(found);
+    }
   });
 }
 
@@ -266,47 +204,45 @@ export function createReducedMotionStage(
   container: HTMLElement
 ): ReducedMotionStageController {
   let enabled = false;
-  let activeId: ChamberId | null = null;
+  let activeId = WAYPOINTS[0]!.id;
   let fadeTimer: number | null = null;
 
-  const renderChamber = (z: number): void => {
-    let closest = WAYPOINTS[0]!;
-    let bestDist = Math.abs(z - closest.z);
+  const findClosestChamber = (z: number) => {
+    let best = WAYPOINTS[0]!;
+    let bestDist = Math.abs(z - best.z);
     for (const wp of WAYPOINTS) {
-      const d = Math.abs(z - wp.z);
-      if (d < bestDist) {
-        bestDist = d;
-        closest = wp;
+      const dist = Math.abs(z - wp.z);
+      if (dist < bestDist) {
+        bestDist = dist;
+        best = wp;
       }
     }
-    const isInitialRender = container.innerHTML === '';
-    if (closest.id === activeId && (!isInitialRender || fadeTimer !== null)) return;
-    activeId = closest.id;
+    return best;
+  };
 
-    const writeContent = (): void => {
-      container.innerHTML = `
-        <div class="rm-kicker">REDUCED MOTION SNAP // CHAMBER ${closest.chamberNumber} · Z: ${closest.z}</div>
-        <h2 class="rm-title">${escapeHtml(closest.title)}</h2>
-        <p class="rm-summary">${escapeHtml(closest.summary)}</p>
-      `;
-      container.classList.remove('is-fading');
-    };
-
+  const renderChamber = (z: number): void => {
+    const wp = findClosestChamber(z);
+    const hasContent = container.childElementCount > 0;
+    if (wp.id === activeId && hasContent) return;
+    activeId = wp.id;
     if (fadeTimer !== null) {
       window.clearTimeout(fadeTimer);
-      fadeTimer = null;
     }
 
-    if (isInitialRender) {
-      writeContent();
-      return;
-    }
+    container.innerHTML = `
+      <div class="rm-kicker">REDUCED MOTION SNAP // Z = ${wp.z}</div>
+      <h2 class="rm-title">${escapeHtml(wp.title)}</h2>
+      <p class="rm-summary">${escapeHtml(wp.summary)}</p>
+    `;
 
-    container.classList.add('is-fading');
-    fadeTimer = window.setTimeout(() => {
-      fadeTimer = null;
-      writeContent();
-    }, 60);
+    if (hasContent) {
+      container.classList.add('is-fading');
+      fadeTimer = window.setTimeout(() => {
+        container.classList.remove('is-fading');
+      }, 90);
+    } else {
+      container.classList.remove('is-fading');
+    }
   };
 
   return {
@@ -328,31 +264,35 @@ export function renderWebGPUFallback(
   container: HTMLElement,
   reason: string
 ): void {
-  const milestonesHtml = MILESTONES.map(
-    (m) => `
+  const experiencesHtml = EXPERIENCES.map(
+    (exp) => `
       <div class="fallback-card">
-        <h3>${escapeHtml(m.year)} · ${escapeHtml(m.role)}</h3>
-        <p><strong>${escapeHtml(m.highlight)}</strong></p>
-        <p>${escapeHtml(m.details)}</p>
+        <h3>${escapeHtml(exp.role)} · ${escapeHtml(exp.org)}</h3>
+        <p><strong>${escapeHtml(exp.period)} · ${escapeHtml(exp.location)}</strong></p>
+        <p>${escapeHtml(exp.summary)}</p>
+        <ul>${exp.highlights.map((h) => `<li>${escapeHtml(h)}</li>`).join('')}</ul>
+        <p class="detail-coords">${escapeHtml(exp.tags.join(' · '))}</p>
       </div>
     `
   ).join('');
 
-  const layersHtml = ARCHITECTURE_LAYERS.map((layer) => {
-    const cards = layer.subsystems
+  const tiersHtml = PROJECT_TIERS.map((tier) => {
+    const cards = tier.projects
       .map(
-        (sub) => `
+        (proj) => `
         <div class="fallback-card">
-          <h3>${escapeHtml(sub.title)}</h3>
-          <p>${escapeHtml(sub.summary)}</p>
-          <pre><code>${escapeHtml(sub.codeSnippet)}</code></pre>
+          <h3>${escapeHtml(proj.title)} — ${escapeHtml(proj.subtitle)}</h3>
+          <p><strong>${escapeHtml(proj.period)} · ${escapeHtml(proj.category)}</strong></p>
+          <p>${escapeHtml(proj.summary)}</p>
+          <ul>${proj.highlights.map((h) => `<li>${escapeHtml(h)}</li>`).join('')}</ul>
+          <p class="detail-coords">${escapeHtml(proj.stack.join(' · '))}</p>
         </div>`
       )
       .join('');
     return `
       <div class="fallback-layer">
-        <h3>${escapeHtml(layer.name)} (Z = ${layer.z})</h3>
-        <p>${escapeHtml(layer.description)}</p>
+        <h3>${escapeHtml(tier.name)} (Z = ${tier.z})</h3>
+        <p>${escapeHtml(tier.subtitle)}</p>
         <div class="fallback-grid">${cards}</div>
       </div>
     `;
@@ -362,8 +302,26 @@ export function renderWebGPUFallback(
     (entry) => `
       <div class="fallback-card">
         <h3>${escapeHtml(entry.code)} · ${escapeHtml(entry.category)}</h3>
-        <p>${escapeHtml(entry.title)}</p>
-        <p>${escapeHtml(entry.metricLabel)}: ${escapeHtml(entry.metricValue)}</p>
+        <p><strong>${escapeHtml(entry.title)}</strong> (${escapeHtml(entry.metricValue)})</p>
+        <p>${escapeHtml(entry.summary)}</p>
+      </div>
+    `
+  ).join('');
+
+  const hobbiesHtml = HOBBIES.map(
+    (h) => `
+      <div class="fallback-card">
+        <h3>${escapeHtml(h.title)} · ${escapeHtml(h.metric)}</h3>
+        <p>${escapeHtml(h.narrative)}</p>
+      </div>
+    `
+  ).join('');
+
+  const skillsHtml = SKILL_GROUPS.map(
+    (g) => `
+      <div class="fallback-card">
+        <h3>${escapeHtml(g.title)}</h3>
+        <p>${escapeHtml(g.items.join(' · '))}</p>
       </div>
     `
   ).join('');
@@ -373,107 +331,52 @@ export function renderWebGPUFallback(
       if (action.href) {
         return `<a class="detail-link" href="${escapeHtml(action.href)}" target="_blank" rel="noopener noreferrer">${escapeHtml(action.label)} — ${escapeHtml(action.sublabel)}</a>`;
       }
-      return `<div class="fallback-card"><h3>${escapeHtml(action.label)}</h3><p>${escapeHtml(action.summary)}</p><pre><code>${escapeHtml(action.codeSnippet)}</code></pre></div>`;
+      return `<div class="fallback-card"><h3>${escapeHtml(action.label)}</h3><p>${escapeHtml(action.summary)}</p></div>`;
     })
     .join('');
 
-  const opticsFallbackHtml = CATOPTRIC_BENCHES.map(
-    (bench) => `
-      <div class="fallback-card">
-        <h3>${escapeHtml(bench.title)}</h3>
-        <p>${escapeHtml(bench.summary)}</p>
-        <p class="detail-coords">${escapeHtml(bench.citations)}</p>
-        <pre><code>${escapeHtml(bench.codeSnippet)}</code></pre>
-      </div>
-    `
-  ).join('');
-
-  const hyperspaceFallbackHtml = HYPERSPACE_BENCHES.map(
-    (bench) => `
-      <div class="fallback-card">
-        <h3>${escapeHtml(bench.title)}</h3>
-        <p>${escapeHtml(bench.summary)}</p>
-        <pre><code>${escapeHtml(bench.codeSnippet)}</code></pre>
-      </div>
-    `
-  ).join('');
-
-  const nonEucFallbackHtml = NON_EUC_BENCHES.map(
-    (bench) => `
-      <div class="fallback-card">
-        <h3>${escapeHtml(bench.title)}</h3>
-        <p>${escapeHtml(bench.summary)}</p>
-        <p class="detail-coords">${escapeHtml(bench.citations)}</p>
-        <pre><code>${escapeHtml(bench.codeSnippet)}</code></pre>
-      </div>
-    `
-  ).join('');
-
   container.hidden = false;
   container.innerHTML = `
-    <main class="fallback-container" aria-label="Static Portfolio Fallback">
-      <header class="fallback-banner">
-        <span class="fallback-badge">STATIC FALLBACK MODE // WEBGPU UNAVAILABLE</span>
-        <h1>The Depth-First Exhibit</h1>
-        <p>${escapeHtml(MONOLITH_COPY.narrative)}</p>
-        <p class="detail-coords">Renderer notice: ${escapeHtml(reason)}</p>
-      </header>
+    <div class="fallback-container">
+      <div class="fallback-banner">
+        <span class="fallback-badge">STATIC FALLBACK PORTFOLIO // WEBGPU UNAVAILABLE</span>
+        <h1>${escapeHtml(PROFILE.name)} — ${escapeHtml(PROFILE.title)}</h1>
+        <p><strong>${escapeHtml(PROFILE.school)} · ${escapeHtml(PROFILE.degree)} · ${escapeHtml(PROFILE.location)}</strong></p>
+        <p><em>${escapeHtml(PROFILE.quote)}</em> — ${escapeHtml(PROFILE.quoteAuthor)}</p>
+        <p>${escapeHtml(PROFILE.heroEditorial)}</p>
+        <p class="detail-coords">Renderer fallback reason: ${escapeHtml(reason)}</p>
+      </div>
 
       <section class="fallback-section">
-        <h2>Chamber 1 — The Anamorphic Monolith (Z = 0)</h2>
-        <div class="fallback-grid">
-          <div class="fallback-card">
-            <h3>${escapeHtml(MONOLITH_COPY.titleLine1)} ${escapeHtml(MONOLITH_COPY.titleLine2)}</h3>
-            <p><strong>${escapeHtml(MONOLITH_COPY.eyebrow)}</strong></p>
-            <p>${escapeHtml(getWaypoint('monolith').summary)}</p>
-          </div>
-          <div class="fallback-card">
-            <h3>56 Wireframe Depth Shards</h3>
-            <p><strong>${escapeHtml(MONOLITH_COPY.tagline)}</strong></p>
-            <p>Single-stroke anamorphic vector typography and 56 depth-scattered wireframe shards spanning Z = +400 to -600 around focalZ = 0.</p>
-          </div>
-        </div>
+        <h2>Chamber 1 — Monolith · ${escapeHtml(PROFILE.name)}</h2>
+        <p>${escapeHtml(MONOLITH_COPY.eyebrow)} — ${escapeHtml(MONOLITH_COPY.titleLine1)} · ${escapeHtml(MONOLITH_COPY.titleLine2)}</p>
       </section>
 
       <section class="fallback-section">
-        <h2>Chamber 2 — Catoptric Anamorphosis Optics Lab (Z = -1050)</h2>
-        <p>${escapeHtml(CATOPTRIC_SPHERICAL_SUMMARY.summary)}</p>
-        <div class="fallback-grid">${opticsFallbackHtml}</div>
+        <h2>Chamber 2 — Experience</h2>
+        <div class="fallback-grid">${experiencesHtml}</div>
       </section>
 
       <section class="fallback-section">
-        <h2>Chamber 3 — Chronological Core Sample (Z = -1500 to -2500)</h2>
-        <div class="fallback-grid">${milestonesHtml}</div>
+        <h2>Chamber 3 — Projects</h2>
+        ${tiersHtml}
       </section>
 
       <section class="fallback-section">
-        <h2>Chamber 4 — 4D Hyperspace Gallery (Z = -3100)</h2>
-        <p>${escapeHtml(HYPERSPACE_24CELL_SUMMARY.summary)}</p>
-        <div class="fallback-grid">${hyperspaceFallbackHtml}</div>
-      </section>
-
-      <section class="fallback-section">
-        <h2>Chamber 5 — The Exploded Blueprint (Z = -4200)</h2>
-        <p>${escapeHtml(getWaypoint('blueprint').summary)}</p>
-        ${layersHtml}
-      </section>
-
-      <section class="fallback-section">
-        <h2>Chamber 6 — Non-Euclidean &amp; Illusion Lab (Z = -5900)</h2>
-        <p>${escapeHtml(NON_EUC_PAPERS_SUMMARY.hatSummary)}</p>
-        <p>${escapeHtml(NON_EUC_PAPERS_SUMMARY.thurstonSummary)}</p>
-        <div class="fallback-grid">${nonEucFallbackHtml}</div>
-      </section>
-
-      <section class="fallback-section">
-        <h2>Chamber 7 — 10,080-Node Archive Highlights (Z = -6000 to -7800)</h2>
+        <h2>Chamber 4 — Archive Experiments, Field Notes &amp; Skills</h2>
         <div class="fallback-grid">${archiveHtml}</div>
+        <h3 style="margin-top: 16px;">Field Notes &amp; Hobbies</h3>
+        <div class="fallback-grid">${hobbiesHtml}</div>
+        <h3 style="margin-top: 16px;">Engineering Stack</h3>
+        <div class="fallback-grid">${skillsHtml}</div>
+        <p style="margin-top: 12px;"><strong>UPenn Coursework:</strong> ${escapeHtml(PROFILE.coursework.join(' · '))}</p>
       </section>
 
       <section class="fallback-section">
-        <h2>Chamber 8 — Kinetic Terminal (Z = -8800)</h2>
+        <h2>Chamber 5 — Direct Uplinks</h2>
+        <p>Email: ${escapeHtml(PROFILE.emailPrimary)} / ${escapeHtml(PROFILE.emailPenn)}</p>
         <div class="fallback-actions">${terminalHtml}</div>
       </section>
-    </main>
+    </div>
   `;
 }

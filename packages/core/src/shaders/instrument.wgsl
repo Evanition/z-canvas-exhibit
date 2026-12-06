@@ -15,6 +15,36 @@ struct FxUniform {
 
 @group(0) @binding(0) var<uniform> camera: CameraUniform;
 @group(0) @binding(1) var<uniform> fx: FxUniform;
+@group(1) @binding(0) var<storage, read> fluid_state: array<vec2<f32>>;
+
+fn sample_fluid_h(ix: i32, iy: i32) -> f32 {
+    let cx = clamp(ix, 0, 63);
+    let cy = clamp(iy, 0, 63);
+    return fluid_state[u32(cy) * 64u + u32(cx)].x;
+}
+
+fn sample_fluid_field(uv: vec2<f32>) -> vec4<f32> {
+    let g = clamp((uv * 0.5 + 0.5) * 63.0, vec2<f32>(1.0), vec2<f32>(62.0));
+    let x0 = i32(floor(g.x));
+    let y0 = i32(floor(g.y));
+    let f = fract(g);
+
+    let h00 = sample_fluid_h(x0, y0);
+    let h10 = sample_fluid_h(x0 + 1, y0);
+    let h01 = sample_fluid_h(x0, y0 + 1);
+    let h11 = sample_fluid_h(x0 + 1, y0 + 1);
+
+    let h = mix(mix(h00, h10, f.x), mix(h01, h11, f.x), f.y);
+    let dhx = (sample_fluid_h(x0 + 1, y0) - sample_fluid_h(x0 - 1, y0)) * 0.5;
+    let dhy = (sample_fluid_h(x0, y0 + 1) - sample_fluid_h(x0, y0 - 1)) * 0.5;
+    let lap = sample_fluid_h(x0 - 1, y0)
+            + sample_fluid_h(x0 + 1, y0)
+            + sample_fluid_h(x0, y0 - 1)
+            + sample_fluid_h(x0, y0 + 1)
+            - 4.0 * h00;
+
+    return vec4<f32>(h, dhx, dhy, lap);
+}
 
 struct VsOut {
     @builtin(position) clip_pos: vec4<f32>,
@@ -41,12 +71,33 @@ fn fs_main(@builtin(position) frag_coord: vec4<f32>) -> @location(0) vec4<f32> {
     let theme_invert = fx.instrument_params.x;
     let detent_lock = clamp(fx.instrument_params.y, 0.0, 1.0);
     let hover_active = clamp(fx.instrument_params.z, 0.0, 1.0);
+    let vel_t = smoothstep(60.0, 2000.0, abs(camera.planes_vel_time.z));
 
     let ink = select(vec3<f32>(0.067, 0.067, 0.067), vec3<f32>(0.86, 0.94, 1.0) * 1.35, theme_invert > 0.5);
     let orange = vec3<f32>(1.0, 0.231, 0.0) * select(1.0, 1.28, theme_invert > 0.5);
 
     var out_rgb = vec3<f32>(0.0);
     var out_alpha = 0.0;
+
+    // 0. Global Snell-Refracted Optical Caustics & Wave Contours from 64x64 GPU Fluid
+    let uv_vp = (px / phys_size) * 2.0 - 1.0;
+    let field = sample_fluid_field(uv_vp);
+    let grad_mag = length(vec2<f32>(field.y, field.z));
+    let caustic_focus = smoothstep(0.008, 0.085, max(0.0, -field.w));
+    let wave_energy = smoothstep(0.004, 0.045, abs(field.x) + grad_mag * 1.5);
+    let contour_dist = abs(fract(field.x * 18.0 + 0.5) - 0.5);
+    let contour_line = (1.0 - smoothstep(0.03, 0.14, contour_dist)) * wave_energy;
+    let crest_glint = smoothstep(0.028, 0.11, grad_mag) * (0.5 + 0.5 * clamp(fx.pulse_params.z, 0.0, 1.0));
+    let activity = 1.0 + vel_t * 0.65 + clamp(fx.pulse_params.z, 0.0, 1.0) * 0.85;
+    let raw_caustic = clamp((caustic_focus * 0.72 + contour_line * 0.45 + crest_glint * 0.35) * activity, 0.0, 1.0);
+    if (raw_caustic > 0.005) {
+        let cobalt_paper = vec3<f32>(0.0, 0.267, 0.80);
+        let orange_paper = vec3<f32>(0.839, 0.184, 0.0);
+        let caustic_paper = mix(cobalt_paper, orange_paper, clamp(crest_glint * 1.35, 0.0, 0.75));
+        let caustic_phosphor = mix(vec3<f32>(0.18, 0.68, 1.0), vec3<f32>(0.36, 0.96, 1.0), clamp(caustic_focus, 0.0, 1.0));
+        out_rgb = select(caustic_paper, caustic_phosphor, theme_invert > 0.5);
+        out_alpha = clamp(raw_caustic * select(0.14, 0.16, theme_invert > 0.5), 0.0, select(0.14, 0.16, theme_invert > 0.5));
+    }
 
     // 1. Center Focal Reticle / Aperture Ring
     let c = px - 0.5 * phys_size;
@@ -65,8 +116,8 @@ fn fs_main(@builtin(position) frag_coord: vec4<f32>) -> @location(0) vec4<f32> {
     if (reticle_cov > 0.005) {
         let reticle_col = mix(ink, orange, detent_lock * 0.92);
         let reticle_a = reticle_cov * mix(0.32, 0.88, max(detent_lock, hover_active * 0.55));
-        out_rgb = reticle_col;
-        out_alpha = reticle_a;
+        out_rgb = mix(out_rgb, reticle_col, clamp(reticle_a / max(reticle_a + out_alpha * (1.0 - reticle_a), 0.001), 0.0, 1.0));
+        out_alpha = reticle_a + out_alpha * (1.0 - reticle_a);
     }
 
     // 2. Right-Edge Vernier Depth Gauge
@@ -111,7 +162,6 @@ fn fs_main(@builtin(position) frag_coord: vec4<f32>) -> @location(0) vec4<f32> {
     }
 
     // 3. Edge-Only Velocity Chromatic Dispersion Halo (zero at rest)
-    let vel_t = smoothstep(60.0, 2000.0, abs(camera.planes_vel_time.z));
     let chroma_strength = clamp(fx.fx_flags.y, 0.0, 2.0);
     let edge_ndc = length(c / (0.5 * phys_size));
     let edge_halo = smoothstep(0.62, 1.28, edge_ndc) * vel_t * chroma_strength;

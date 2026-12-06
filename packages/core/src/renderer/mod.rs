@@ -76,6 +76,7 @@ pub struct Renderer {
     fluid_compute_pipeline: wgpu::ComputePipeline,
     fluid_buffers: [wgpu::Buffer; 2],
     fluid_compute_bgs: [wgpu::BindGroup; 2],
+    instrument_fluid_bgs: [wgpu::BindGroup; 2],
     fluid_ping: usize,
     has_fluid_nodes: bool,
 
@@ -663,13 +664,40 @@ impl Renderer {
             &portal_shader,
             format,
         );
+        let instrument_fluid_bgl =
+            device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                label: Some("z-canvas-instrument-fluid-bgl"),
+                entries: &[storage_read_entry(0, wgpu::ShaderStages::FRAGMENT)],
+            });
+        let instrument_fluid_bgs = [
+            create_single_storage_bind_group(
+                &device,
+                &instrument_fluid_bgl,
+                &fluid_buffers[0],
+                "z-canvas-instrument-fluid-bg-0",
+            ),
+            create_single_storage_bind_group(
+                &device,
+                &instrument_fluid_bgl,
+                &fluid_buffers[1],
+                "z-canvas-instrument-fluid-bg-1",
+            ),
+        ];
+        let instrument_pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("z-canvas-instrument-pl"),
+            bind_group_layouts: &[
+                Some(&camera_bind_group_layout),
+                Some(&instrument_fluid_bgl),
+            ],
+            immediate_size: 0,
+        });
         let instrument_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("instrument.wgsl"),
             source: wgpu::ShaderSource::Wgsl(include_str!("../shaders/instrument.wgsl").into()),
         });
         let instrument_pipeline = create_instrument_pipeline(
             &device,
-            &camera_only_pl,
+            &instrument_pl,
             &instrument_shader,
             format,
         );
@@ -713,6 +741,7 @@ impl Renderer {
             fluid_compute_pipeline,
             fluid_buffers,
             fluid_compute_bgs,
+            instrument_fluid_bgs,
             fluid_ping: 0,
             has_fluid_nodes: false,
             node_pipeline,
@@ -922,8 +951,9 @@ impl Renderer {
                 label: Some("z-canvas-frame-encoder"),
             });
 
-        // Step 2: Compute passes (frustum culling + optional curl-vortex + optional fluid wave step)
-        if self.node_count > 0 || self.vortex_enabled || self.has_fluid_nodes {
+        // Step 2: Compute passes (frustum culling + optional curl-vortex + global fluid wave step)
+        let run_fluid = self.stroke_count > 0 || self.glyph_count > 0 || self.has_fluid_nodes;
+        if self.node_count > 0 || self.vortex_enabled || run_fluid {
             let mut cpass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
                 label: Some("z-canvas-compute-pass"),
                 timestamp_writes: None,
@@ -942,7 +972,7 @@ impl Renderer {
                 let groups = (VORTEX_PARTICLE_COUNT + CULL_WORKGROUP_SIZE - 1) / CULL_WORKGROUP_SIZE;
                 cpass.dispatch_workgroups(groups, 1, 1);
             }
-            if self.has_fluid_nodes {
+            if run_fluid {
                 cpass.set_pipeline(&self.fluid_compute_pipeline);
                 cpass.set_bind_group(0, &self.camera_bind_group, &[]);
                 cpass.set_bind_group(1, &self.fluid_compute_bgs[self.fluid_ping], &[]);
@@ -1034,9 +1064,10 @@ impl Renderer {
                 draw_calls += 1;
             }
 
-            // Diegetic GPU instrument overlay (Vernier gauge + focal aperture reticle)
+            // Diegetic GPU instrument overlay (global fluid caustics + Vernier gauge + focal aperture reticle)
             rpass.set_pipeline(&self.instrument_pipeline);
             rpass.set_bind_group(0, &self.camera_bind_group, &[]);
+            rpass.set_bind_group(1, &self.instrument_fluid_bgs[self.fluid_ping], &[]);
             rpass.draw(0..3, 0..1);
             if self.stroke_count > 0 || self.glyph_count > 0 {
                 draw_calls += 1;
