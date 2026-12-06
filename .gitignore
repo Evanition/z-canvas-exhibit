@@ -1,0 +1,8 @@
+node_modules/
+target/
+packages/sdk/dist/
+apps/portfolio/dist/
+*.log
+.DS_Store
+test-results/
+playwright-report/

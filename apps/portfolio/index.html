@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="paper">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light dark" />
+    <link rel="icon" href="data:," />
+    <title>The Depth-First Exhibit — Z-Canvas Optical Instrument</title>
+  </head>
+  <body>
+    <div id="app" class="app-shell">
+      <canvas
+        id="exhibit-canvas"
+        class="exhibit-canvas"
+        aria-label="Interactive 3D spatial engineering portfolio canvas"
+      ></canvas>
+
+      <div id="hud-root" class="hud-layer"></div>
+      <div id="overlay-root" class="overlay-layer" aria-live="polite"></div>
+      <div id="reduced-motion-stage" class="reduced-motion-stage" hidden></div>
+      <div id="fallback-root" class="fallback-root" hidden></div>
+      <div id="a11y-root" class="a11y-mirror"></div>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

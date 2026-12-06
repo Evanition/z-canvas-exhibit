@@ -1,0 +1,21 @@
+{
+  "name": "@z-canvas/portfolio",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "The Depth-First Exhibit — spatial engineering portfolio powered by @z-canvas/sdk",
+  "scripts": {
+    "predev": "node scripts/build-archive-gz.mjs",
+    "dev": "vite",
+    "prebuild": "node scripts/build-archive-gz.mjs",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@z-canvas/sdk": "*"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.2",
+    "vite": "^8.4.0"
+  }
+}

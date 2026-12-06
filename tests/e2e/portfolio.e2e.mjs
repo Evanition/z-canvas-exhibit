@@ -1,0 +1,690 @@
+import { spawn, spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { chromium } from 'playwright';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const testsRoot = path.resolve(__dirname, '..');
+const repoRoot = path.resolve(testsRoot, '..');
+const PORT = 4174;
+const PREVIEW_URL = `http://localhost:${PORT}/`;
+const SCREENSHOT_DIR =
+  process.env.Z_CANVAS_SCREENSHOT_DIR ||
+  path.join(os.tmpdir(), 'z-canvas-e2e-screenshots');
+
+function findCachedChromiumExecutable() {
+  const defaultPath = chromium.executablePath();
+  if (defaultPath && fs.existsSync(defaultPath)) {
+    return defaultPath;
+  }
+  const localAppData = process.env.LOCALAPPDATA;
+  if (!localAppData) return undefined;
+  const cacheDir = path.join(localAppData, 'ms-playwright');
+  if (!fs.existsSync(cacheDir)) return undefined;
+  const dirs = fs.readdirSync(cacheDir).filter((d) => d.startsWith('chromium-')).sort().reverse();
+  for (const dir of dirs) {
+    const candidate = path.join(cacheDir, dir, 'chrome-win64', 'chrome.exe');
+    if (fs.existsSync(candidate)) {
+      return candidate;
+    }
+  }
+  return undefined;
+}
+
+function startPreviewServer() {
+  const viteBin = path.join(repoRoot, 'node_modules', 'vite', 'bin', 'vite.js');
+  const portfolioConfig = path.join(repoRoot, 'apps', 'portfolio', 'vite.config.ts');
+  const useDirectVite = fs.existsSync(viteBin);
+  const child = useDirectVite
+    ? spawn(
+        process.execPath,
+        [viteBin, 'preview', '--config', portfolioConfig, '--port', String(PORT), '--strictPort'],
+        {
+          cwd: repoRoot,
+          stdio: ['ignore', 'pipe', 'pipe'],
+        }
+      )
+    : spawn(
+        process.platform === 'win32' ? 'npm.cmd' : 'npm',
+        ['run', 'preview', '--workspace=apps/portfolio', '--', '--port', String(PORT), '--strictPort'],
+        {
+          cwd: repoRoot,
+          stdio: ['ignore', 'pipe', 'pipe'],
+          shell: process.platform === 'win32',
+        }
+      );
+  let logs = '';
+  child.stdout?.on('data', (chunk) => {
+    logs += chunk.toString();
+  });
+  child.stderr?.on('data', (chunk) => {
+    logs += chunk.toString();
+  });
+  return { child, usedShellFallback: !useDirectVite, getLogs: () => logs };
+}
+
+async function stopPreviewServer(server) {
+  const child = server?.child;
+  if (!child) return;
+  try {
+    child.stdout?.destroy();
+    child.stderr?.destroy();
+  } catch {
+    // ignore stream destroy errors
+  }
+  if (child.exitCode !== null || child.signalCode !== null) {
+    return;
+  }
+  await new Promise((resolve) => {
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve();
+    };
+    const timer = setTimeout(() => {
+      try {
+        if (process.platform === 'win32' && child.pid !== undefined) {
+          spawnSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore' });
+        }
+        child.kill('SIGKILL');
+      } catch {
+        // ignore
+      }
+      finish();
+    }, 2000);
+    child.once('exit', finish);
+    try {
+      if (process.platform === 'win32' && server.usedShellFallback && child.pid !== undefined) {
+        spawnSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore' });
+      }
+      child.kill('SIGTERM');
+    } catch {
+      finish();
+    }
+  });
+}
+
+async function waitForServer(url, timeoutMs = 15_000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    try {
+      const res = await fetch(url);
+      if (res.ok) return;
+    } catch {
+      // server not ready yet
+    }
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  throw new Error(`Preview server at ${url} did not become ready within ${timeoutMs}ms`);
+}
+
+function attachErrorListeners(page, label, errors) {
+  page.on('console', (msg) => {
+    const text = msg.text();
+    if (msg.type() === 'error') {
+      // Ignore favicon 404 if browser requests /favicon.ico without one
+      if (text.includes('404') && msg.location()?.url?.endsWith('/favicon.ico')) {
+        return;
+      }
+      const loc = msg.location()?.url ? ` (${msg.location().url})` : '';
+      errors.consoleErrors.push(`[${label}] ${text}${loc}`);
+    } else if (/validation error|webgpu|wgpu/i.test(text) && /error|warn|panic/i.test(text)) {
+      errors.webgpuWarnings.push(`[${label}][${msg.type()}] ${text}`);
+    }
+  });
+  page.on('response', (res) => {
+    if (res.status() >= 400 && !res.url().endsWith('/favicon.ico')) {
+      errors.consoleErrors.push(`[${label}] HTTP ${res.status()} ${res.url()}`);
+    }
+  });
+  page.on('pageerror', (err) => {
+    errors.pageErrors.push(`[${label}] ${err.message}`);
+  });
+}
+
+async function readTelemetry(page) {
+  return page.evaluate(() => {
+    const zEl = document.querySelector('[data-testid="hud-z-depth"]');
+    const fpsEl = document.querySelector('[data-testid="hud-fps"]');
+    const nodesEl = document.querySelector('[data-testid="hud-nodes"]');
+    const cameraZ = Number(zEl?.getAttribute('data-camera-z') ?? 'NaN');
+    const visibleNodes = Number(nodesEl?.getAttribute('data-visible-nodes') ?? '0');
+    const totalNodes = Number(nodesEl?.getAttribute('data-total-nodes') ?? '0');
+    const fpsText = fpsEl?.textContent ?? '';
+    return { cameraZ, visibleNodes, totalNodes, fpsText };
+  });
+}
+
+async function waitForCameraConverge(page, targetZ, tolerance = 25, timeoutMs = 8000) {
+  await page.waitForFunction(
+    ({ target, tol }) => {
+      const zEl = document.querySelector('[data-testid="hud-z-depth"]');
+      const nodesEl = document.querySelector('[data-testid="hud-nodes"]');
+      if (!zEl || !nodesEl) return false;
+      const z = Number(zEl.getAttribute('data-camera-z') ?? 'NaN');
+      const total = Number(nodesEl.getAttribute('data-total-nodes') ?? '0');
+      return Number.isFinite(z) && Math.abs(z - target) <= tol && total >= 10_000;
+    },
+    { target: targetZ, tol: tolerance },
+    { timeout: timeoutMs }
+  );
+  // Allow 250ms for the 3-slot GPU indirect readback ring to settle at the target chamber
+  await page.waitForTimeout(250);
+  return readTelemetry(page);
+}
+
+async function main() {
+  fs.mkdirSync(SCREENSHOT_DIR, { recursive: true });
+  const executablePath = findCachedChromiumExecutable();
+  console.log(`[e2e] Chromium executable: ${executablePath ?? 'playwright default'}`);
+
+  const server = startPreviewServer();
+  const errors = { consoleErrors: [], webgpuWarnings: [], pageErrors: [] };
+
+  let browser;
+  try {
+    await waitForServer(PREVIEW_URL);
+    console.log(`[e2e] Preview server ready at ${PREVIEW_URL}`);
+
+    browser = await chromium.launch({
+      headless: true,
+      executablePath,
+      args: ['--enable-unsafe-webgpu', '--ignore-gpu-blocklist'],
+    });
+
+    // =========================================================================
+    // 1. Primary WebGPU Portfolio E2E Run (1280x800)
+    // =========================================================================
+    const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    const page = await context.newPage();
+    attachErrorListeners(page, 'primary', errors);
+
+    let archiveGzStatus = null;
+    page.on('response', (res) => {
+      if (res.url().includes('archive-10k.bin.gz')) {
+        archiveGzStatus = res.status();
+      }
+    });
+
+    await page.goto(PREVIEW_URL, { waitUntil: 'networkidle', timeout: 25_000 });
+
+    // Check canvas mounted and visible
+    const canvasBox = await page.locator('#exhibit-canvas').boundingBox();
+    if (!canvasBox || canvasBox.width < 1200 || canvasBox.height < 700) {
+      throw new Error(`Expected full-viewport #exhibit-canvas, got ${JSON.stringify(canvasBox)}`);
+    }
+
+    // Wait for worker stats to confirm >10,000 nodes uploaded & GPU culling active.
+    // Chamber 1 (Z = 0) contains the raymarched SDF portal at z = -240, so visibleNodes > 0 && < totalNodes.
+    await page.waitForFunction(
+      () => {
+        const nodesEl = document.querySelector('[data-testid="hud-nodes"]');
+        if (!nodesEl) return false;
+        const vis = Number(nodesEl.getAttribute('data-visible-nodes') ?? '0');
+        const tot = Number(nodesEl.getAttribute('data-total-nodes') ?? '0');
+        return tot >= 10_000 && vis > 0 && vis < tot;
+      },
+      null,
+      { timeout: 15_000 }
+    );
+    await page.waitForTimeout(350);
+
+    const initialStats = await readTelemetry(page);
+    const initialRatio = ((initialStats.visibleNodes / initialStats.totalNodes) * 100).toFixed(2);
+    console.log(
+      `[e2e] Initial telemetry: Z=${initialStats.cameraZ}, ${initialStats.fpsText}, visible/total=${initialStats.visibleNodes}/${initialStats.totalNodes} (${initialRatio}% visible)`
+    );
+    if (!(initialStats.visibleNodes < initialStats.totalNodes)) {
+      throw new Error(`GPU culling check failed: visible=${initialStats.visibleNodes}, total=${initialStats.totalNodes}`);
+    }
+    if (archiveGzStatus !== 200) {
+      throw new Error(`Expected archive-10k.bin.gz HTTP 200, got ${archiveGzStatus}`);
+    }
+    if (initialStats.totalNodes < 10_114) {
+      throw new Error(`Expected >= 10,114 total nodes after archive-10k.bin.gz DecompressionStream load, got ${initialStats.totalNodes}`);
+    }
+    console.log(`[e2e] archive-10k.bin.gz verified: HTTP ${archiveGzStatus}, totalNodes=${initialStats.totalNodes}`);
+
+    // Screenshot 1: Monolith (Z = 0)
+    const monolithShot = path.join(SCREENSHOT_DIR, 'monolith.png');
+    await page.screenshot({ path: monolithShot });
+    console.log(`[e2e] Captured ${monolithShot}`);
+
+    // Synthetic wheel events -> assert cameraZ advances inward (< 0) & visibleNodes updates
+    await page.mouse.move(640, 400);
+    for (let i = 0; i < 8; i++) {
+      await page.mouse.wheel(0, 180);
+      await page.waitForTimeout(45);
+    }
+    await page.waitForTimeout(550);
+    const postWheelStats = await readTelemetry(page);
+    console.log(
+      `[e2e] Post-wheel telemetry: Z=${postWheelStats.cameraZ}, visible/total=${postWheelStats.visibleNodes}/${postWheelStats.totalNodes}`
+    );
+    if (!(postWheelStats.cameraZ < -200)) {
+      throw new Error(`Expected synthetic wheel to advance cameraZ inward (< -200), got ${postWheelStats.cameraZ}`);
+    }
+
+    // Waypoint navigation assertions + chamber screenshots
+    const waypoints = [
+      { id: 'optics', label: 'Optics', targetZ: -1050, screenshot: 'optics.png', expectNodesVisible: true },
+      { id: 'strata', label: 'Strata', targetZ: -2000, screenshot: 'strata.png', expectNodesVisible: true },
+      { id: 'hyperspace', label: 'Hyperspace', targetZ: -3100, screenshot: 'hyperspace.png', expectNodesVisible: true },
+      { id: 'blueprint', label: 'Blueprint', targetZ: -4200, screenshot: 'blueprint.png', expectNodesVisible: true },
+      { id: 'noneuc', label: 'Non-Euc', targetZ: -5900, screenshot: 'noneuc.png', expectNodesVisible: true },
+      { id: 'archive', label: 'Archive', targetZ: -6800, screenshot: 'archive.png', expectNodesVisible: true },
+      { id: 'terminal', label: 'Terminal', targetZ: -8800, screenshot: 'terminal.png', expectNodesVisible: true, exactVisibleNodes: 4 },
+      { id: 'monolith', label: 'Monolith', targetZ: 0, screenshot: null, expectNodesVisible: true },
+    ];
+
+    const chamberStats = {};
+    for (const wp of waypoints) {
+      const btn = page.getByRole('button', { name: wp.label, exact: true });
+      await btn.click();
+      const stats = await waitForCameraConverge(page, wp.targetZ, 30, 8000);
+      chamberStats[wp.id] = stats;
+      const ratio = ((stats.visibleNodes / stats.totalNodes) * 100).toFixed(2);
+      console.log(
+        `[e2e] Waypoint ${wp.label} (target ${wp.targetZ}): Z=${stats.cameraZ}, ${stats.fpsText}, visible/total=${stats.visibleNodes}/${stats.totalNodes} (${ratio}% visible)`
+      );
+      if (wp.exactVisibleNodes !== undefined && stats.visibleNodes !== wp.exactVisibleNodes) {
+        throw new Error(
+          `Expected visibleNodes === ${wp.exactVisibleNodes} at ${wp.label}, got ${stats.visibleNodes}/${stats.totalNodes}`
+        );
+      }
+      if (wp.expectNodesVisible && !(stats.visibleNodes > 0 && stats.visibleNodes < stats.totalNodes)) {
+        throw new Error(
+          `Expected 0 < visibleNodes < totalNodes at ${wp.label}, got ${stats.visibleNodes}/${stats.totalNodes}`
+        );
+      }
+      if (wp.screenshot) {
+        const shotPath = path.join(SCREENSHOT_DIR, wp.screenshot);
+        await page.screenshot({ path: shotPath });
+        console.log(`[e2e] Captured ${shotPath}`);
+      }
+    }
+
+    // Anamorphic Scatter toggle assertions
+    const scatterBtn = page.locator('[data-testid="scatter-toggle"]');
+    const scatterInitial = {
+      pressed: await scatterBtn.getAttribute('aria-pressed'),
+      text: (await scatterBtn.textContent())?.trim() ?? '',
+    };
+    if (scatterInitial.pressed !== 'true' || !scatterInitial.text.includes('ON')) {
+      throw new Error(`Expected scatter toggle initially ON/true, got ${JSON.stringify(scatterInitial)}`);
+    }
+    await scatterBtn.click();
+    const scatterOff = {
+      pressed: await scatterBtn.getAttribute('aria-pressed'),
+      text: (await scatterBtn.textContent())?.trim() ?? '',
+    };
+    if (scatterOff.pressed !== 'false' || !scatterOff.text.includes('OFF')) {
+      throw new Error(`Expected scatter toggle OFF/false after click, got ${JSON.stringify(scatterOff)}`);
+    }
+    await scatterBtn.click();
+    const scatterRestored = {
+      pressed: await scatterBtn.getAttribute('aria-pressed'),
+      text: (await scatterBtn.textContent())?.trim() ?? '',
+    };
+    if (scatterRestored.pressed !== 'true' || !scatterRestored.text.includes('ON')) {
+      throw new Error(`Expected scatter toggle restored ON/true, got ${JSON.stringify(scatterRestored)}`);
+    }
+    console.log('[e2e] Scatter toggle verified: true (ON) -> false (OFF) -> true (ON)');
+
+    // Vortex toggle & Sonar Ping button assertions
+    const vortexBtn = page.locator('[data-fx-vortex]');
+    const vortexInitial = {
+      pressed: await vortexBtn.getAttribute('aria-pressed'),
+      text: (await vortexBtn.textContent())?.trim() ?? '',
+    };
+    if (vortexInitial.pressed !== 'true' || !vortexInitial.text.includes('ON')) {
+      throw new Error(`Expected vortex toggle initially ON/true, got ${JSON.stringify(vortexInitial)}`);
+    }
+    await vortexBtn.click();
+    const vortexOff = {
+      pressed: await vortexBtn.getAttribute('aria-pressed'),
+      text: (await vortexBtn.textContent())?.trim() ?? '',
+    };
+    if (vortexOff.pressed !== 'false' || !vortexOff.text.includes('OFF')) {
+      throw new Error(`Expected vortex toggle OFF/false after click, got ${JSON.stringify(vortexOff)}`);
+    }
+    await vortexBtn.click();
+    const vortexRestored = {
+      pressed: await vortexBtn.getAttribute('aria-pressed'),
+      text: (await vortexBtn.textContent())?.trim() ?? '',
+    };
+    if (vortexRestored.pressed !== 'true' || !vortexRestored.text.includes('ON')) {
+      throw new Error(`Expected vortex toggle restored ON/true, got ${JSON.stringify(vortexRestored)}`);
+    }
+    console.log('[e2e] Vortex toggle verified: true (ON) -> false (OFF) -> true (ON)');
+
+    const pulseBtn = page.locator('[data-fx-pulse]');
+    const pulseText = (await pulseBtn.textContent())?.trim() ?? '';
+    if (pulseText !== 'Sonar Ping') {
+      throw new Error(`Expected Sonar Ping button text, got "${pulseText}"`);
+    }
+    await pulseBtn.click();
+    await page.waitForTimeout(250);
+    console.log('[e2e] Sonar Ping button clicked and LiDAR pulse rendered cleanly');
+
+    // Thurston Non-Euclidean Metric switcher: Euclidean -> H3 -> Nil -> Euclidean
+    const metricBtn = page.locator('[data-fx-metric]');
+    const metricExpected = ['Euclidean', 'H3', 'Nil', 'Euclidean'];
+    const metricActual = [];
+    for (let i = 0; i < metricExpected.length; i++) {
+      const text = (await metricBtn.textContent())?.trim() ?? '';
+      metricActual.push(text);
+      if (!text.includes(metricExpected[i])) {
+        throw new Error(
+          `Expected Metric button step ${i} to include "${metricExpected[i]}", got "${text}"`
+        );
+      }
+      if (i < metricExpected.length - 1) {
+        await metricBtn.click();
+        await page.waitForTimeout(180);
+      }
+    }
+    console.log(`[e2e] Metric switcher verified: ${metricActual.join(' -> ')}`);
+
+    // Opt-in AudioWorklet synth toggle: OFF -> ON -> OFF
+    const audioBtn = page.locator('[data-fx-audio]');
+    const audioInitial = {
+      pressed: await audioBtn.getAttribute('aria-pressed'),
+      text: (await audioBtn.textContent())?.trim() ?? '',
+    };
+    if (audioInitial.pressed !== 'false' || !audioInitial.text.includes('OFF')) {
+      throw new Error(`Expected Audio toggle initially OFF/false, got ${JSON.stringify(audioInitial)}`);
+    }
+    await audioBtn.click();
+    await page.waitForFunction(
+      () => document.querySelector('[data-fx-audio]')?.getAttribute('aria-pressed') === 'true',
+      null,
+      { timeout: 3000 }
+    );
+    const audioOn = {
+      pressed: await audioBtn.getAttribute('aria-pressed'),
+      text: (await audioBtn.textContent())?.trim() ?? '',
+    };
+    if (audioOn.pressed !== 'true' || !audioOn.text.includes('ON')) {
+      throw new Error(`Expected Audio toggle ON/true after click, got ${JSON.stringify(audioOn)}`);
+    }
+    await page.waitForTimeout(200);
+    await audioBtn.click();
+    await page.waitForFunction(
+      () => document.querySelector('[data-fx-audio]')?.getAttribute('aria-pressed') === 'false',
+      null,
+      { timeout: 3000 }
+    );
+    const audioOff = {
+      pressed: await audioBtn.getAttribute('aria-pressed'),
+      text: (await audioBtn.textContent())?.trim() ?? '',
+    };
+    if (audioOff.pressed !== 'false' || !audioOff.text.includes('OFF')) {
+      throw new Error(`Expected Audio toggle restored OFF/false after second click, got ${JSON.stringify(audioOff)}`);
+    }
+    console.log('[e2e] AudioWorklet toggle verified: false (OFF) -> true (ON) -> false (OFF)');
+
+    // Theme Invert [I] toggle: paper -> phosphor -> paper
+    const themeBtn = page.locator('[data-fx-theme]');
+    const themeInitial = await page.evaluate(() => document.documentElement.dataset.theme ?? '');
+    if (themeInitial !== 'paper') {
+      throw new Error(`Expected initial document theme "paper", got "${themeInitial}"`);
+    }
+    await themeBtn.click();
+    await page.waitForTimeout(200);
+    const themePhosphor = await page.evaluate(() => document.documentElement.dataset.theme ?? '');
+    if (themePhosphor !== 'phosphor') {
+      throw new Error(`Expected theme "phosphor" after clicking [data-fx-theme], got "${themePhosphor}"`);
+    }
+    await themeBtn.click();
+    await page.waitForTimeout(200);
+    const themeRestored = await page.evaluate(() => document.documentElement.dataset.theme ?? '');
+    if (themeRestored !== 'paper') {
+      throw new Error(`Expected theme restored to "paper" after second click, got "${themeRestored}"`);
+    }
+    console.log('[e2e] Theme Invert [I] toggle verified: paper -> phosphor -> paper');
+
+    // Keyboard shortcuts: keys 1-5 jump to chambers, W/S step cameraZ
+    await page.evaluate(() => {
+      if (document.activeElement instanceof HTMLElement) {
+        document.activeElement.blur();
+      }
+    });
+    const keyJumps = [
+      { key: '6', targetZ: -1050 },
+      { key: '7', targetZ: -3100 },
+      { key: '8', targetZ: -5900 },
+      { key: '3', targetZ: -4200 },
+      { key: '2', targetZ: -2000 },
+      { key: '4', targetZ: -6800 },
+      { key: '5', targetZ: -8800 },
+      { key: '1', targetZ: 0 },
+    ];
+    for (const kj of keyJumps) {
+      await page.keyboard.press(kj.key);
+      const stats = await waitForCameraConverge(page, kj.targetZ, 30, 8000);
+      console.log(`[e2e] Key '${kj.key}' converged to Z=${stats.cameraZ} (target ${kj.targetZ})`);
+    }
+
+    await page.keyboard.press('w');
+    await page.waitForTimeout(100);
+    await page.keyboard.press('w');
+    await page.waitForTimeout(450);
+    const postW = await readTelemetry(page);
+    if (!(postW.cameraZ < -150)) {
+      throw new Error(`Expected 'W' key to step cameraZ inward (< -150), got ${postW.cameraZ}`);
+    }
+    await page.keyboard.press('s');
+    await page.waitForTimeout(100);
+    await page.keyboard.press('s');
+    await page.waitForTimeout(450);
+    const postS = await readTelemetry(page);
+    if (!(postS.cameraZ > postW.cameraZ + 100)) {
+      throw new Error(`Expected 'S' key to step cameraZ outward (> ${postW.cameraZ + 100}), got ${postS.cameraZ}`);
+    }
+    console.log(`[e2e] Keyboard W/S stepping verified: after W=${postW.cameraZ}, after S=${postS.cameraZ}`);
+
+    // Detail overlay open & close via Escape and [data-overlay-close]
+    await page.keyboard.press('3');
+    await waitForCameraConverge(page, -4200, 30, 8000);
+
+    await page.locator('[data-a11y-subsystem="sub-worker-pump"]').evaluate((el) => el.click());
+    await page.locator('.detail-card').waitFor({ state: 'visible', timeout: 5000 });
+    const overlayContent = await page.evaluate(() => {
+      const card = document.querySelector('.detail-card');
+      const title = card?.querySelector('.detail-title')?.textContent?.trim() ?? '';
+      const metricCount = card?.querySelectorAll('.detail-metric').length ?? 0;
+      const code = card?.querySelector('.detail-code')?.textContent?.trim() ?? '';
+      return { title, metricCount, hasCode: code.length > 0 };
+    });
+    console.log('[e2e] Detail overlay opened:', JSON.stringify(overlayContent));
+    if (!overlayContent.title || overlayContent.metricCount < 1 || !overlayContent.hasCode) {
+      throw new Error(`Detail overlay missing expected title/metrics/code: ${JSON.stringify(overlayContent)}`);
+    }
+
+    await page.keyboard.press('Escape');
+    await page.locator('.detail-card').waitFor({ state: 'detached', timeout: 3000 });
+    console.log('[e2e] Detail overlay closed via Escape');
+
+    await page.locator('[data-a11y-subsystem="sub-wgsl-cull"]').evaluate((el) => el.click());
+    await page.locator('.detail-card').waitFor({ state: 'visible', timeout: 5000 });
+    await page.locator('[data-overlay-close]').click();
+    await page.locator('.detail-card').waitFor({ state: 'detached', timeout: 3000 });
+    console.log('[e2e] Detail overlay reopened and closed via [data-overlay-close]');
+
+    await context.close();
+
+    // =========================================================================
+    // 2. Reduced Motion & Accessibility Mirror Focusability Run
+    // =========================================================================
+    const rmContext = await browser.newContext({
+      viewport: { width: 1280, height: 800 },
+      reducedMotion: 'reduce',
+    });
+    const rmPage = await rmContext.newPage();
+    attachErrorListeners(rmPage, 'reduced-motion', errors);
+
+    await rmPage.goto(PREVIEW_URL, { waitUntil: 'networkidle', timeout: 25_000 });
+    await rmPage.waitForFunction(
+      () => {
+        const nodesEl = document.querySelector('[data-testid="hud-nodes"]');
+        return Boolean(nodesEl && Number(nodesEl.getAttribute('data-total-nodes') ?? '0') >= 10_000);
+      },
+      null,
+      { timeout: 15_000 }
+    );
+
+    // Reduced-motion stage should be visible and show Chamber 1 (allowing 60ms cross-fade timer to populate)
+    await rmPage.waitForFunction(
+      () => {
+        const stage = document.getElementById('reduced-motion-stage');
+        return Boolean(stage && stage.hidden === false && (stage.textContent ?? '').includes('CHAMBER 1'));
+      },
+      null,
+      { timeout: 2000 }
+    );
+    const rmVisibleInitial = await rmPage.evaluate(() => {
+      const stage = document.getElementById('reduced-motion-stage');
+      return stage ? { hidden: stage.hidden, text: stage.textContent?.trim() ?? '' } : null;
+    });
+    console.log('[e2e] Reduced-motion initial stage:', JSON.stringify(rmVisibleInitial));
+    if (!rmVisibleInitial || rmVisibleInitial.hidden !== false || !rmVisibleInitial.text.includes('CHAMBER 1')) {
+      throw new Error(`Expected reduced-motion stage visible at Chamber 1, got ${JSON.stringify(rmVisibleInitial)}`);
+    }
+
+    // Wait for initial 10,100-node upload & first render stats to settle before testing reduced-motion snap
+    await rmPage.waitForTimeout(250);
+
+    // Click Archive (-6800) and verify instant snap (converges immediately without 850ms flyTo) + stage cross-fade update to Chamber 4
+    const snapStart = Date.now();
+    await rmPage.getByRole('button', { name: 'Archive', exact: true }).click();
+    const rmSnapTelemetry = await waitForCameraConverge(rmPage, -6800, 30, 1200);
+    const snapElapsedMs = Date.now() - snapStart;
+    const rmStageArchive = await rmPage.evaluate(() => {
+      const stage = document.getElementById('reduced-motion-stage');
+      return stage ? stage.textContent?.trim() ?? '' : '';
+    });
+    console.log(
+      `[e2e] Reduced-motion snap to Archive in ${snapElapsedMs}ms: Z=${rmSnapTelemetry.cameraZ}, stage="${rmStageArchive.slice(0, 80)}"`
+    );
+    if (Math.abs(rmSnapTelemetry.cameraZ - -6800) > 30) {
+      throw new Error(`Expected instant snap to Z=-6800 under reduced-motion, got Z=${rmSnapTelemetry.cameraZ}`);
+    }
+    if (!rmStageArchive.includes('CHAMBER 4')) {
+      throw new Error(`Expected reduced-motion stage to update to CHAMBER 4, got "${rmStageArchive}"`);
+    }
+
+    // Verify sr-only accessibility mirror elements are focusable via focus() and Tab
+    const a11yCheck = await rmPage.evaluate(() => {
+      const mirror = document.querySelector('#a11y-root .sr-only-focusable');
+      const chamberBtn = document.querySelector('[data-a11y-chamber="blueprint"]');
+      const subBtn = document.querySelector('[data-a11y-subsystem]');
+      if (!(mirror instanceof HTMLElement) || !(chamberBtn instanceof HTMLElement) || !(subBtn instanceof HTMLElement)) {
+        return { ok: false, reason: 'Missing sr-only mirror elements' };
+      }
+      mirror.focus();
+      const mirrorFocused = document.activeElement === mirror;
+      chamberBtn.focus();
+      const chamberBtnFocused = document.activeElement === chamberBtn;
+      const rect = chamberBtn.getBoundingClientRect();
+      return {
+        ok: mirrorFocused && chamberBtnFocused && rect.width > 0 && rect.height > 0,
+        mirrorFocused,
+        chamberBtnFocused,
+        rect: { width: rect.width, height: rect.height },
+      };
+    });
+    console.log('[e2e] sr-only focus() check:', JSON.stringify(a11yCheck));
+    if (!a11yCheck.ok) {
+      throw new Error(`sr-only focusability check failed: ${JSON.stringify(a11yCheck)}`);
+    }
+
+    // Verify Tab key traversal moves focus across sr-only mirror controls
+    await rmPage.keyboard.press('Tab');
+    const tabbedTag = await rmPage.evaluate(() => ({
+      tag: document.activeElement?.tagName ?? null,
+      attr: document.activeElement?.getAttribute('data-a11y-chamber') ?? null,
+    }));
+    console.log('[e2e] Post-Tab active element:', JSON.stringify(tabbedTag));
+    if (!tabbedTag.tag || tabbedTag.tag === 'BODY') {
+      throw new Error(`Expected Tab traversal to move focus inside sr-only mirror, got ${JSON.stringify(tabbedTag)}`);
+    }
+
+    await rmContext.close();
+
+    // =========================================================================
+    // 3. WebGPUUnsupportedError Static Fallback Run
+    // =========================================================================
+    const fallbackContext = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    await fallbackContext.addInitScript(() => {
+      Object.defineProperty(navigator, 'gpu', { value: undefined, configurable: true });
+    });
+    const fallbackPage = await fallbackContext.newPage();
+    attachErrorListeners(fallbackPage, 'webgpu-fallback', errors);
+
+    await fallbackPage.goto(PREVIEW_URL, { waitUntil: 'networkidle', timeout: 25_000 });
+    await fallbackPage.waitForFunction(
+      () => {
+        const fb = document.getElementById('fallback-root');
+        return Boolean(fb && fb.hidden === false && fb.innerHTML.trim().length > 0);
+      },
+      null,
+      { timeout: 10_000 }
+    );
+
+    const fallbackCheck = await fallbackPage.evaluate(() => {
+      const fb = document.getElementById('fallback-root');
+      const hud = document.getElementById('hud-root');
+      const rmStage = document.getElementById('reduced-motion-stage');
+      const text = fb?.textContent ?? '';
+      const hasAllChambers = ['Chamber 1', 'Chamber 2', 'Chamber 3', 'Chamber 4', 'Chamber 5'].every((label) =>
+        text.includes(label)
+      );
+      return {
+        fallbackVisible: Boolean(fb && !fb.hidden && fb.getBoundingClientRect().height > 0),
+        hudHidden: Boolean(hud && getComputedStyle(hud).display === 'none'),
+        rmStageHidden: Boolean(rmStage && rmStage.hidden),
+        hasAllChambers,
+        hasBadge: text.includes('STATIC FALLBACK MODE'),
+      };
+    });
+    console.log('[e2e] WebGPU fallback check:', JSON.stringify(fallbackCheck));
+    if (
+      !fallbackCheck.fallbackVisible ||
+      !fallbackCheck.hudHidden ||
+      !fallbackCheck.rmStageHidden ||
+      !fallbackCheck.hasAllChambers ||
+      !fallbackCheck.hasBadge
+    ) {
+      throw new Error(`WebGPU fallback check failed: ${JSON.stringify(fallbackCheck)}`);
+    }
+
+    await fallbackContext.close();
+
+    if (errors.consoleErrors.length > 0 || errors.webgpuWarnings.length > 0 || errors.pageErrors.length > 0) {
+      console.error('[e2e] Console errors:', errors.consoleErrors);
+      console.error('[e2e] WebGPU warnings:', errors.webgpuWarnings);
+      console.error('[e2e] Page errors:', errors.pageErrors);
+      throw new Error('Zero console/page/WebGPU validation errors assertion failed');
+    }
+
+    console.log('[e2e] PASS: All Phase 4 WebGPU E2E, culling, navigation, scatter, keyboard, overlay, reduced-motion, a11y, and fallback checks passed!');
+  } finally {
+    if (errors.consoleErrors.length > 0 || errors.webgpuWarnings.length > 0 || errors.pageErrors.length > 0) {
+      console.error('[e2e] Recorded errors summary:', JSON.stringify(errors, null, 2));
+    }
+    if (browser) {
+      await browser.close();
+    }
+    await stopPreviewServer(server);
+  }
+}
+
+main().catch((err) => {
+  console.error('[e2e] FAILED:', err);
+  process.exit(1);
+});

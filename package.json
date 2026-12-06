@@ -1,0 +1,25 @@
+{
+  "name": "z-canvas-monorepo",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Infinite 3D Z-space WebGPU canvas engine, TypeScript SDK, and showcase portfolio",
+  "workspaces": [
+    "packages/sdk",
+    "apps/portfolio",
+    "tests"
+  ],
+  "scripts": {
+    "dev": "npm --workspace=apps/portfolio run dev",
+    "build:wasm": "wasm-pack build packages/core --target web --out-dir ../sdk/src/wasm",
+    "build:sdk": "npm --workspace=packages/sdk run build",
+    "build:portfolio": "npm --workspace=apps/portfolio run build",
+    "build": "npm run build:wasm && npm run build:sdk && npm run build:portfolio",
+    "test:rust": "cargo test --workspace",
+    "test:e2e": "npm --workspace=tests run test:e2e --if-present",
+    "test:perf": "npm --workspace=tests run test:perf --if-present",
+    "test": "cargo test --workspace && npm --workspace=tests run test --if-present",
+    "wgsl:lint": "node scripts/wgsl-lint.mjs",
+    "pipeline": "node scripts/pipeline.mjs",
+    "pipeline:fast": "node scripts/pipeline.mjs --fast"
+  }
+}

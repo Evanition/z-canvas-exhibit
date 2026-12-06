@@ -1,0 +1,310 @@
+import type { CanvasStats, MetricMode, ThemeMode } from '@z-canvas/sdk';
+import { WAYPOINTS, type ChamberId } from './content.js';
+
+export interface HoverTelemetry {
+  nodeId: number;
+  kicker: string;
+  title: string;
+  meta: string;
+}
+
+export interface HudCallbacks {
+  onSelectWaypoint: (z: number, id: ChamberId) => void;
+  onToggleScatter: (enabled: boolean) => void;
+  onToggleVortex: (enabled: boolean) => void;
+  onTriggerPulse: () => void;
+  onCycleMetric: () => void;
+  onToggleAudio: () => void;
+  onToggleTheme: () => void;
+}
+
+export interface HudOptions {
+  initialVortexEnabled?: boolean;
+  initialMetricMode?: MetricMode;
+  initialAudioEnabled?: boolean;
+  initialThemeMode?: ThemeMode;
+}
+
+export interface HudController {
+  updateStats: (stats: CanvasStats) => void;
+  setHoverTelemetry: (info: HoverTelemetry | null) => void;
+  setActiveChamberByZ: (z: number) => void;
+  getScatterEnabled: () => boolean;
+  setVortexEnabled: (enabled: boolean) => void;
+  setMetricMode: (mode: MetricMode) => void;
+  setAudioEnabled: (enabled: boolean) => void;
+  setThemeMode: (mode: ThemeMode) => void;
+  flashPulseIndicator: () => void;
+}
+
+function formatMetricLabel(mode: MetricMode): string {
+  switch (mode) {
+    case 'hyperbolic':
+      return 'Metric: H3';
+    case 'nil':
+      return 'Metric: Nil';
+    default:
+      return 'Metric: Euclidean';
+  }
+}
+
+function escapeHtml(text: string): string {
+  return text
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;');
+}
+
+export function createHud(
+  container: HTMLElement,
+  callbacks: HudCallbacks,
+  options: HudOptions = {}
+): HudController {
+  let scatterEnabled = true;
+  let vortexEnabled = options.initialVortexEnabled ?? true;
+  let metricMode: MetricMode = options.initialMetricMode ?? 'euclidean';
+  let audioEnabled = options.initialAudioEnabled ?? false;
+  let themeMode: ThemeMode = options.initialThemeMode ?? 'paper';
+  let pulseFlashTimer: number | null = null;
+
+  const waypointButtonsHtml = WAYPOINTS.map(
+    (wp, idx) =>
+      `<button type="button" class="waypoint-btn${idx === 0 ? ' is-active' : ''}" data-waypoint="${wp.id}" data-waypoint-z="${wp.z}" title="${escapeHtml(wp.title)} (Key ${wp.chamberNumber})">${wp.label}</button>`
+  ).join('');
+
+  container.innerHTML = `
+    <div class="hud-top">
+      <div class="hud-brand">
+        <span class="hud-brand-eyebrow">Z-CANVAS // SPATIAL ENGINE</span>
+        <span class="hud-brand-title">The Depth-First Exhibit</span>
+      </div>
+
+      <div class="hud-telemetry" role="status" aria-label="Canvas Telemetry">
+        <div class="telemetry-cell">
+          <span class="telemetry-label">Depth</span>
+          <span class="telemetry-value telemetry-value--accent" data-testid="hud-z-depth" data-hud-z>Z: 0.0</span>
+        </div>
+        <div class="telemetry-cell">
+          <span class="telemetry-label">Frame Rate</span>
+          <span class="telemetry-value" data-testid="hud-fps" data-hud-fps>-- FPS</span>
+        </div>
+        <div class="telemetry-cell">
+          <span class="telemetry-label">Visible / Total Nodes</span>
+          <span
+            class="telemetry-value"
+            data-testid="hud-nodes"
+            data-hud-nodes
+            data-visible-nodes="0"
+            data-total-nodes="0"
+          >0 / 0</span>
+        </div>
+      </div>
+
+      <div class="hud-controls">
+        <button
+          type="button"
+          class="hud-toggle-btn"
+          data-testid="scatter-toggle"
+          aria-pressed="true"
+        >Anamorphic Scatter: ON</button>
+        <button
+          type="button"
+          class="hud-toggle-btn"
+          data-testid="vortex-toggle"
+          data-fx-vortex
+          aria-pressed="${String(vortexEnabled)}"
+        >Vortex: ${vortexEnabled ? 'ON' : 'OFF'}</button>
+        <button
+          type="button"
+          class="hud-toggle-btn"
+          data-testid="metric-toggle"
+          data-fx-metric
+          aria-pressed="${String(metricMode !== 'euclidean')}"
+          title="Cycle Thurston Geometry Metric (M): Euclidean -> H3 -> Nil"
+        >${formatMetricLabel(metricMode)}</button>
+        <button
+          type="button"
+          class="hud-toggle-btn"
+          data-testid="audio-toggle"
+          data-fx-audio
+          aria-pressed="${String(audioEnabled)}"
+          title="Toggle Procedural AudioWorklet Synth (A)"
+        >Audio: ${audioEnabled ? 'ON' : 'OFF'}</button>
+        <button
+          type="button"
+          class="hud-toggle-btn"
+          data-testid="theme-toggle"
+          data-fx-theme
+          aria-pressed="${String(themeMode === 'phosphor')}"
+          title="Invert Paper / HDR Phosphor Theme (I)"
+        >Invert [I]</button>
+        <button
+          type="button"
+          class="hud-toggle-btn hud-action-btn"
+          data-testid="sonar-ping"
+          data-fx-pulse
+          title="Emit Z-Space LiDAR Sonar Pulse (Space)"
+        >Sonar Ping</button>
+      </div>
+    </div>
+
+    <div class="hud-bottom">
+      <nav class="hud-waypoints" aria-label="Chamber Waypoints">
+        ${waypointButtonsHtml}
+      </nav>
+
+      <div class="hud-hints" aria-hidden="true">
+        Scroll / W·S / ↑·↓: Z · 1–8: Chambers · I: Invert · M: Metric · A: Audio · Space: Ping
+      </div>
+
+      <div class="hud-hover-card" data-testid="hud-hover-telemetry" data-hud-hover>
+        <div class="hud-hover-header">
+          <span data-hover-kicker>NODE TELEMETRY // STANDBY</span>
+          <span data-hover-id>--</span>
+        </div>
+        <div class="hud-hover-title" data-hover-title>Hover a Blueprint or Archive Node</div>
+        <div class="hud-hover-meta" data-hover-meta>10,080+ interactive nodes indexed across Z = 0 to -9000</div>
+      </div>
+    </div>
+  `;
+
+  const zEl = container.querySelector<HTMLElement>('[data-hud-z]')!;
+  const fpsEl = container.querySelector<HTMLElement>('[data-hud-fps]')!;
+  const nodesEl = container.querySelector<HTMLElement>('[data-hud-nodes]')!;
+  const scatterBtn = container.querySelector<HTMLButtonElement>('[data-testid="scatter-toggle"]')!;
+  const vortexBtn = container.querySelector<HTMLButtonElement>('[data-fx-vortex]')!;
+  const metricBtn = container.querySelector<HTMLButtonElement>('[data-fx-metric]')!;
+  const audioBtn = container.querySelector<HTMLButtonElement>('[data-fx-audio]')!;
+  const themeBtn = container.querySelector<HTMLButtonElement>('[data-fx-theme]')!;
+  const pulseBtn = container.querySelector<HTMLButtonElement>('[data-fx-pulse]')!;
+  const hoverKickerEl = container.querySelector<HTMLElement>('[data-hover-kicker]')!;
+  const hoverIdEl = container.querySelector<HTMLElement>('[data-hover-id]')!;
+  const hoverTitleEl = container.querySelector<HTMLElement>('[data-hover-title]')!;
+  const hoverMetaEl = container.querySelector<HTMLElement>('[data-hover-meta]')!;
+  const waypointBtns = Array.from(
+    container.querySelectorAll<HTMLButtonElement>('[data-waypoint]')
+  );
+
+  for (const btn of waypointBtns) {
+    btn.addEventListener('click', () => {
+      const z = Number(btn.dataset.waypointZ ?? 0);
+      const id = (btn.dataset.waypoint ?? 'monolith') as ChamberId;
+      callbacks.onSelectWaypoint(z, id);
+    });
+  }
+
+  const syncVortexButton = (enabled: boolean): void => {
+    vortexEnabled = enabled;
+    vortexBtn.setAttribute('aria-pressed', String(enabled));
+    vortexBtn.textContent = `Vortex: ${enabled ? 'ON' : 'OFF'}`;
+  };
+
+  const syncMetricButton = (mode: MetricMode): void => {
+    metricMode = mode;
+    metricBtn.setAttribute('aria-pressed', String(mode !== 'euclidean'));
+    metricBtn.textContent = formatMetricLabel(mode);
+  };
+
+  const syncAudioButton = (enabled: boolean): void => {
+    audioEnabled = enabled;
+    audioBtn.setAttribute('aria-pressed', String(enabled));
+    audioBtn.textContent = `Audio: ${enabled ? 'ON' : 'OFF'}`;
+  };
+
+  const syncThemeButton = (mode: ThemeMode): void => {
+    themeMode = mode;
+    themeBtn.setAttribute('aria-pressed', String(mode === 'phosphor'));
+  };
+
+  const flashPulseIndicator = (): void => {
+    pulseBtn.classList.add('is-pulsing');
+    if (pulseFlashTimer !== null) window.clearTimeout(pulseFlashTimer);
+    pulseFlashTimer = window.setTimeout(() => {
+      pulseBtn.classList.remove('is-pulsing');
+    }, 360);
+  };
+
+  scatterBtn.addEventListener('click', () => {
+    scatterEnabled = !scatterEnabled;
+    scatterBtn.setAttribute('aria-pressed', String(scatterEnabled));
+    scatterBtn.textContent = `Anamorphic Scatter: ${scatterEnabled ? 'ON' : 'OFF'}`;
+    callbacks.onToggleScatter(scatterEnabled);
+  });
+
+  vortexBtn.addEventListener('click', () => {
+    syncVortexButton(!vortexEnabled);
+    callbacks.onToggleVortex(vortexEnabled);
+  });
+
+  metricBtn.addEventListener('click', () => {
+    callbacks.onCycleMetric();
+  });
+
+  audioBtn.addEventListener('click', () => {
+    callbacks.onToggleAudio();
+  });
+
+  themeBtn.addEventListener('click', () => {
+    callbacks.onToggleTheme();
+  });
+
+  pulseBtn.addEventListener('click', () => {
+    flashPulseIndicator();
+    callbacks.onTriggerPulse();
+  });
+
+  const setActiveChamberByZ = (z: number): void => {
+    let closest = WAYPOINTS[0]!;
+    let minDist = Math.abs(z - closest.z);
+    for (const wp of WAYPOINTS) {
+      const d = Math.abs(z - wp.z);
+      if (d < minDist) {
+        minDist = d;
+        closest = wp;
+      }
+    }
+    for (const btn of waypointBtns) {
+      const isActive = btn.dataset.waypoint === closest.id;
+      btn.classList.toggle('is-active', isActive);
+      if (isActive) {
+        btn.setAttribute('aria-current', 'location');
+      } else {
+        btn.removeAttribute('aria-current');
+      }
+    }
+  };
+
+  return {
+    updateStats(stats: CanvasStats): void {
+      zEl.textContent = `Z: ${stats.cameraZ.toFixed(1)}`;
+      zEl.dataset.cameraZ = stats.cameraZ.toFixed(2);
+      fpsEl.textContent = `${Math.round(stats.fps)} FPS`;
+      nodesEl.textContent = `${stats.visibleNodes.toLocaleString()} / ${stats.nodeCount.toLocaleString()}`;
+      nodesEl.dataset.visibleNodes = String(stats.visibleNodes);
+      nodesEl.dataset.totalNodes = String(stats.nodeCount);
+      setActiveChamberByZ(stats.cameraZ);
+    },
+    setHoverTelemetry(info: HoverTelemetry | null): void {
+      if (!info) {
+        hoverKickerEl.textContent = 'NODE TELEMETRY // STANDBY';
+        hoverIdEl.textContent = '--';
+        hoverTitleEl.textContent = 'Hover a Blueprint or Archive Node';
+        hoverMetaEl.textContent = '10,080+ interactive nodes indexed across Z = 0 to -9000';
+        return;
+      }
+      hoverKickerEl.textContent = info.kicker;
+      hoverIdEl.textContent = `#${info.nodeId}`;
+      hoverTitleEl.textContent = info.title;
+      hoverMetaEl.textContent = info.meta;
+    },
+    setActiveChamberByZ,
+    getScatterEnabled: () => scatterEnabled,
+    setVortexEnabled: syncVortexButton,
+    setMetricMode: syncMetricButton,
+    setAudioEnabled: syncAudioButton,
+    setThemeMode: syncThemeButton,
+    flashPulseIndicator,
+  };
+}

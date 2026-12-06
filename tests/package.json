@@ -1,0 +1,19 @@
+{
+  "name": "@z-canvas/tests",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Integration, E2E, and WebGPU performance tests for Z-Canvas",
+  "scripts": {
+    "test:perf": "node perf/stress-10k.mjs",
+    "test:e2e": "node e2e/portfolio.e2e.mjs",
+    "test": "npm run test:perf && npm run test:e2e"
+  },
+  "dependencies": {
+    "@z-canvas/sdk": "*"
+  },
+  "devDependencies": {
+    "playwright": "1.60.0",
+    "vite": "^7.3.8"
+  }
+}
