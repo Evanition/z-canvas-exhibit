@@ -1,7 +1,8 @@
-// Precision Instrument 2-output AudioWorkletProcessor
-// Output 0: Main Precision Instrument (Ch1 chord, Ch2 Geiger, Ch3 Karplus-Strong, Pulse/Tick)
-//           OR Standalone XY Oscilloscope stereo L/R synthesis (Lissajous / Lorenz / Thomas)
-// Output 1: Dedicated High-Speed HRTF Warp Fly-By bus -> WebAudio PannerNode
+// Studio-Grade Precision Instrument 2-output AudioWorkletProcessor
+// - Strictly sample-rate independent (exp / 1-pole bilinear formulas)
+// - Dead silent (0.0 floor) at rest across all buses
+// - Output 0: Chamber instruments, UI micro-triggers, or XY Oscilloscope L/R attractors
+// - Output 1: High-Speed HRTF Warp Fly-By bus -> WebAudio PannerNode (constant-radius arc)
 
 class ZSynthProcessor extends AudioWorkletProcessor {
   constructor() {
@@ -11,6 +12,9 @@ class ZSynthProcessor extends AudioWorkletProcessor {
     this.scopeMode = 'lissajous';
     this.scopePtrX = 0;
     this.scopePtrY = 0;
+    this.scopePtrXSlew = 0;
+    this.scopePtrYSlew = 0;
+    this.scopeMix = 0;
 
     this.masterGain = 0;
     this.cameraZ = 0;
@@ -18,41 +22,75 @@ class ZSynthProcessor extends AudioWorkletProcessor {
     this.smoothedVelocity = 0;
     this.noiseSeed = 0x13579bdf;
 
+    // Sample-rate-derived constants
+    this.dc20Alpha = Math.exp((-2 * Math.PI * 20.0) / sampleRate);
+    this.dc5Alpha = Math.exp((-2 * Math.PI * 5.0) / sampleRate);
+    this.masterSlew = 1 - Math.exp((-2 * Math.PI * 28.0) / sampleRate);
+    this.velSlew = 1 - Math.exp((-2 * Math.PI * 14.0) / sampleRate);
+    this.scopeRampStep = 1 / (0.020 * sampleRate); // 20ms crossfade
+    this.stealFadeRate = 1 / (0.005 * sampleRate); // 5ms voice-steal fade
+
     // Chamber 1: Acoustic Anamorphosis 3-partial chord (auto-silences after ~1.15s stationary)
     this.ch1Phase0 = 0;
     this.ch1Phase1 = 0;
     this.ch1Phase2 = 0;
     this.ch1SettleTimer = 0;
     this.ch1Gain = 0;
+    this.ch1DetuneSlew = 0;
+    this.ch1DetuneAlpha = 1 - Math.exp((-2 * Math.PI * 18.0) / sampleRate);
 
-    // Chamber 2: Geiger-Counter Decryption micro-clicks (only while actively decrypting in motion)
+    // Chamber 2: Geiger-Counter Decryption micro-clicks (per-voice HPF state)
     this.geigerCooldown = 0;
     this.geigerClicks = [];
-    this.geigerHpPrevIn = 0;
-    this.geigerHpPrevOut = 0;
 
-    // Chamber 3: 4-voice polyphonic Karplus-Strong metallic wire physical modeling
+    // Chamber 3: 4-voice polyphonic fractional-delay Karplus-Strong metallic wires
     this.ksVoices = [];
 
-    // Discrete Sonar Ping & 1000-unit Vernier calibration ticks
-    this.pulses = [];
-    this.ticks = [];
+    // Chamber 4: Archive helical air shimmer (velocity-gated, 0.0 at rest)
+    this.archGain = 0;
+    this.archBpLpL = 0;
+    this.archBpHpL = 0;
+    this.archBpLpR = 0;
+    this.archBpHpR = 0;
 
-    // Output 1: High-Speed HRTF Warp bus (strictly |vel| >= 900)
+    // Orbit gimbal air whisper (velocity-gated, auto-zeros when drag pauses)
+    this.orbitTargetVel = 0;
+    this.orbitSmoothedVel = 0;
+    this.orbitIdleTimer = 0;
+    this.orbitLpL = 0;
+    this.orbitLpR = 0;
+
+    // Discrete Sonar Ping & micro/macro UI voices
+    this.pulses = [];
+    this.microVoices = [];
+    this.sweepVoices = [];
+
+    // Output 1: High-Speed HRTF Warp Fly-By bus (strictly |vel| >= 900 or warp burst)
     this.warpGain = 0;
     this.warpBurstTimer = 0;
     this.warpLp1 = 0;
     this.warpLp2 = 0;
 
-    // Standalone XY Oscilloscope state (Lissajous + Lorenz + Thomas + DC blockers)
+    // Standalone XY Oscilloscope state (anti-zipper ratio smoothing + 5Hz DC block)
     this.lissPhase1 = 0;
     this.lissPhase2 = 0;
+    this.lissRatioSlew = 1.5;
     this.lorenz = { x: 0.1, y: 0.0, z: 0.0 };
     this.thomas = { x: 0.25, y: -0.31, z: 0.44 };
-    this.dcPrevInL = 0;
-    this.dcPrevOutL = 0;
-    this.dcPrevInR = 0;
-    this.dcPrevOutR = 0;
+    this.scopeDcInL = 0;
+    this.scopeDcOutL = 0;
+    this.scopeDcInR = 0;
+    this.scopeDcOutR = 0;
+
+    // 20 Hz DC blockers for Output 0 & Output 1 Precision Instrument
+    this.out0DcInL = 0;
+    this.out0DcOutL = 0;
+    this.out0DcInR = 0;
+    this.out0DcOutR = 0;
+    this.out1DcInL = 0;
+    this.out1DcOutL = 0;
+    this.out1DcInR = 0;
+    this.out1DcOutR = 0;
 
     this.port.onmessage = (event) => {
       const msg = event.data;
@@ -69,6 +107,14 @@ class ZSynthProcessor extends AudioWorkletProcessor {
             this.ch1SettleTimer = 1.15;
           }
         }
+      } else if (msg.type === 'orbit-vel') {
+        if (!this.active || this.scopeActive) {
+          this.orbitTargetVel = 0;
+          return;
+        }
+        const v = typeof msg.vel === 'number' && Number.isFinite(msg.vel) ? Math.abs(msg.vel) : 0;
+        this.orbitTargetVel = Math.min(1.0, v);
+        this.orbitIdleTimer = v > 0.01 ? 0.09 : 0;
       } else if (msg.type === 'pluck') {
         if (!this.active || this.scopeActive) return;
         const freq =
@@ -82,8 +128,11 @@ class ZSynthProcessor extends AudioWorkletProcessor {
         if (!this.active || this.scopeActive) return;
         this.pulses.push({
           phase: 0,
-          overtonePhase: 0,
-          env: 0.13,
+          phase2: 0,
+          phase3: 0,
+          transientPhase: 0,
+          transientEnv: 0.055,
+          env: 0.11,
           age: 0,
         });
         if (this.pulses.length > 4) {
@@ -91,17 +140,68 @@ class ZSynthProcessor extends AudioWorkletProcessor {
         }
       } else if (msg.type === 'tick') {
         if (!this.active || this.scopeActive) return;
-        this.ticks.push({
-          phase: 0,
-          freq: 1850,
-          env: 0.048,
-        });
-        if (this.ticks.length > 6) {
-          this.ticks.shift();
+        this.spawnToneBurst(1850, 0.042, 0.012, 0, 0);
+      } else if (msg.type === 'wake') {
+        if (!this.active || this.scopeActive) return;
+        this.spawnToneBurst(1400, 0.045, 0.004, 0, 0); // micro relay click
+        this.spawnSweep(440, 880, 0.18, 0.065, 0.5);
+      } else if (msg.type === 'paper-tick') {
+        if (!this.active || this.scopeActive) return;
+        this.spawnNoiseBurst(2600, 0.018, 0.045, 0.1);
+      } else if (msg.type === 'dossier-unfold') {
+        if (!this.active || this.scopeActive) return;
+        this.spawnToneBurst(740, 0.055, 0.018, 0, -0.35);
+        this.spawnToneBurst(980, 0.052, 0.018, Math.round(0.045 * sampleRate), 0.35);
+        this.spawnToneBurst(1320, 0.050, 0.020, Math.round(0.090 * sampleRate), 0.0);
+      } else if (msg.type === 'dossier-fold') {
+        if (!this.active || this.scopeActive) return;
+        this.spawnToneBurst(920, 0.045, 0.016, 0, 0.2);
+        this.spawnToneBurst(620, 0.042, 0.018, Math.round(0.035 * sampleRate), -0.2);
+      } else if (msg.type === 'portal-seal') {
+        if (!this.active || this.scopeActive) return;
+        const entering = Boolean(msg.entering);
+        if (entering) {
+          this.spawnSweep(520, 130, 0.14, 0.075, 0.2);
+        } else {
+          this.spawnSweep(140, 560, 0.12, 0.065, 0.15);
         }
+      } else if (msg.type === 'archive-pip') {
+        if (!this.active || this.scopeActive) return;
+        const freq = typeof msg.freq === 'number' && Number.isFinite(msg.freq) ? msg.freq : 1240;
+        const pan = typeof msg.pan === 'number' && Number.isFinite(msg.pan) ? msg.pan : 0;
+        this.spawnToneBurst(freq, 0.042, 0.022, 0, pan);
+      } else if (msg.type === 'specimen-extract') {
+        if (!this.active || this.scopeActive) return;
+        this.spawnToneBurst(880, 0.048, 0.028, 0, -0.1);
+        this.spawnToneBurst(1320, 0.038, 0.032, Math.round(0.012 * sampleRate), 0.1);
+      } else if (msg.type === 'keycap-tick') {
+        if (!this.active || this.scopeActive) return;
+        this.spawnToneBurst(1120, 0.045, 0.014, 0, 0);
+      } else if (msg.type === 'terminal-chirp') {
+        if (!this.active || this.scopeActive) return;
+        this.spawnToneBurst(1046.5, 0.048, 0.016, 0, -0.15);
+        this.spawnToneBurst(1567.98, 0.048, 0.020, Math.round(0.014 * sampleRate), 0.15);
+      } else if (msg.type === 'vernier-ratchet') {
+        if (!this.active || this.scopeActive) return;
+        const norm = typeof msg.norm === 'number' && Number.isFinite(msg.norm) ? Math.max(0, Math.min(1, msg.norm)) : 0.5;
+        this.spawnToneBurst(1480 + norm * 520, 0.036, 0.010, 0, 0);
+      } else if (msg.type === 'theme-shutter') {
+        if (!this.active || this.scopeActive) return;
+        const isPhosphor = Boolean(msg.isPhosphor);
+        this.spawnSweep(isPhosphor ? 95 : 165, isPhosphor ? 165 : 88, 0.026, 0.068, 0.3);
+      } else if (msg.type === 'metric-shift') {
+        if (!this.active || this.scopeActive) return;
+        const f1 = typeof msg.f1 === 'number' && Number.isFinite(msg.f1) ? msg.f1 : 330;
+        const f2 = typeof msg.f2 === 'number' && Number.isFinite(msg.f2) ? msg.f2 : 495;
+        this.spawnToneBurst(f1, 0.045, 0.022, 0, -0.2);
+        this.spawnToneBurst(f2, 0.045, 0.026, Math.round(0.018 * sampleRate), 0.2);
+      } else if (msg.type === 'drawer-detent') {
+        if (!this.active || this.scopeActive) return;
+        const open = Boolean(msg.open);
+        this.spawnNoiseBurst(open ? 2200 : 1400, 0.012, 0.035, 0);
       } else if (msg.type === 'warp-flyby') {
         if (!this.active || this.scopeActive) return;
-        const dur = typeof msg.duration === 'number' && Number.isFinite(msg.duration) ? msg.duration : 0.42;
+        const dur = typeof msg.duration === 'number' && Number.isFinite(msg.duration) ? msg.duration : 0.45;
         this.warpBurstTimer = Math.max(this.warpBurstTimer, Math.min(1.2, dur));
       } else if (msg.type === 'scope') {
         this.scopeActive = Boolean(msg.active);
@@ -119,6 +219,14 @@ class ZSynthProcessor extends AudioWorkletProcessor {
     };
   }
 
+  tauDecay(tauSec) {
+    return Math.exp(-1 / (Math.max(0.0002, tauSec) * sampleRate));
+  }
+
+  poleAlpha(fcHz) {
+    return 1 - Math.exp((-2 * Math.PI * Math.max(1, fcHz)) / sampleRate);
+  }
+
   nextNoise() {
     let x = this.noiseSeed | 0;
     x ^= x << 13;
@@ -128,40 +236,124 @@ class ZSynthProcessor extends AudioWorkletProcessor {
     return ((x >>> 0) / 0xffffffff) * 2 - 1;
   }
 
+  spawnToneBurst(freq, env, tauSec, delaySamples, pan) {
+    const angle = (Math.max(-1, Math.min(1, pan)) + 1) * 0.25 * Math.PI;
+    this.microVoices.push({
+      kind: 'tone',
+      freq,
+      phase: 0,
+      env,
+      decay: this.tauDecay(tauSec * 0.35),
+      delay: Math.max(0, delaySamples | 0),
+      panL: Math.cos(angle) * 1.15,
+      panR: Math.sin(angle) * 1.15,
+      lp: 0,
+      alpha: 1,
+    });
+    if (this.microVoices.length > 20) {
+      this.microVoices.shift();
+    }
+  }
+
+  spawnNoiseBurst(fcHz, durSec, env, pan) {
+    const angle = (Math.max(-1, Math.min(1, pan)) + 1) * 0.25 * Math.PI;
+    this.microVoices.push({
+      kind: 'noise',
+      freq: fcHz,
+      phase: 0,
+      env,
+      decay: this.tauDecay(durSec * 0.32),
+      delay: 0,
+      panL: Math.cos(angle) * 1.15,
+      panR: Math.sin(angle) * 1.15,
+      lp: 0,
+      alpha: this.poleAlpha(fcHz),
+    });
+    if (this.microVoices.length > 20) {
+      this.microVoices.shift();
+    }
+  }
+
+  spawnSweep(startFreq, endFreq, durSec, env, harmonic2) {
+    this.sweepVoices.push({
+      startFreq,
+      endFreq,
+      durSec: Math.max(0.015, durSec),
+      age: 0,
+      phase: 0,
+      phase2: 0,
+      env,
+      harmonic2,
+    });
+    if (this.sweepVoices.length > 6) {
+      this.sweepVoices.shift();
+    }
+  }
+
   spawnKarplusStrong(freq, pan) {
     const clampedFreq = Math.max(120, Math.min(1400, freq));
-    const len = Math.max(16, Math.round(sampleRate / clampedFreq));
-    const buf = new Float32Array(len);
-    // Metallic noise burst with light smoothing for crisp steel-string transient
+    // Account for 0.5-sample phase lag of 2-point loop LPF via fractional allpass filter
+    const exactDelay = sampleRate / clampedFreq - 0.5;
+    const N = Math.max(8, Math.floor(exactDelay));
+    const frac = Math.max(0.0, Math.min(0.999, exactDelay - N));
+    const apCoeff = (1 - frac) / (1 + frac);
+    const loopLoss = Math.exp(-1.0 / (1.8 * clampedFreq)); // 1.8s decay at any sampleRate
+
+    const buf = new Float32Array(N);
     let prev = 0;
-    for (let i = 0; i < len; i++) {
+    for (let i = 0; i < N; i++) {
       const n = this.nextNoise();
-      prev = prev * 0.32 + n * 0.68;
-      buf[i] = prev * 0.9;
+      prev = prev * 0.30 + n * 0.70;
+      buf[i] = prev * 0.88;
     }
+
+    // Smooth voice stealing (5ms fade on quietest active voice if at 4-voice cap)
+    let activeNonStealing = 0;
+    let quietest = null;
+    for (const v of this.ksVoices) {
+      if (!v.stealing) {
+        activeNonStealing += 1;
+        if (!quietest || v.lastOut < quietest.lastOut) {
+          quietest = v;
+        }
+      }
+    }
+    if (activeNonStealing >= 4 && quietest) {
+      quietest.stealing = true;
+    }
+
     const angle = (pan + 1) * 0.25 * Math.PI;
     this.ksVoices.push({
       buf,
       idx: 0,
-      lastOut: 0,
-      panL: Math.cos(angle),
-      panR: Math.sin(angle),
+      prevSample: 0,
+      apCoeff,
+      apPrevIn: 0,
+      apPrevOut: 0,
+      loopLoss,
+      lastOut: 0.5,
+      panL: Math.cos(angle) * 1.15,
+      panR: Math.sin(angle) * 1.15,
       age: 0,
+      stealing: false,
+      stealGain: 1.0,
     });
-    if (this.ksVoices.length > 4) {
-      this.ksVoices.shift();
-    }
   }
 
   stepScopeSample(sr, twoPiOverSr) {
+    // Smooth pointer coordinates & Lissajous ratio transitions per sample (zero zipper)
+    const ptrSlew = this.poleAlpha(24.0);
+    this.scopePtrXSlew += (this.scopePtrX - this.scopePtrXSlew) * ptrSlew;
+    this.scopePtrYSlew += (this.scopePtrY - this.scopePtrYSlew) * ptrSlew;
+
     let rawL = 0;
     let rawR = 0;
 
     if (this.scopeMode === 'lorenz') {
-      const rho = 28.0 + this.scopePtrX * 6.0;
+      const rho = 28.0 + this.scopePtrXSlew * 6.0;
       const sigma = 10.0;
       const beta = 8.0 / 3.0;
-      const dt = (24.0 + (this.scopePtrY + 1) * 8.0) / sr;
+      const dt = (24.0 + (this.scopePtrYSlew + 1) * 8.0) / sr;
       for (let s = 0; s < 4; s++) {
         const { x, y, z } = this.lorenz;
         const dx = sigma * (y - x);
@@ -176,15 +368,15 @@ class ZSynthProcessor extends AudioWorkletProcessor {
           this.lorenz.z = 0.0;
         }
       }
-      const tilt = this.scopePtrY * 0.45;
+      const tilt = this.scopePtrYSlew * 0.45;
       rawL = Math.max(-0.92, Math.min(0.92, this.lorenz.x / 24.0));
       rawR = Math.max(
         -0.92,
         Math.min(0.92, ((this.lorenz.z - 25.0) * Math.cos(tilt) + this.lorenz.y * Math.sin(tilt)) / 26.0)
       );
     } else if (this.scopeMode === 'thomas') {
-      const b = Math.max(0.12, Math.min(0.24, 0.188 - this.scopePtrX * 0.04));
-      const dt = (220.0 + this.scopePtrY * 65.0) / sr;
+      const b = Math.max(0.12, Math.min(0.24, 0.188 - this.scopePtrXSlew * 0.04));
+      const dt = (220.0 + this.scopePtrYSlew * 65.0) / sr;
       for (let s = 0; s < 4; s++) {
         const { x, y, z } = this.thomas;
         const dx = Math.sin(y) - b * x;
@@ -199,36 +391,36 @@ class ZSynthProcessor extends AudioWorkletProcessor {
           this.thomas.z = 0.44;
         }
       }
-      const rot = this.scopePtrY * 0.6;
+      const rot = this.scopePtrYSlew * 0.6;
       const u = this.thomas.x * Math.cos(rot) - this.thomas.z * Math.sin(rot);
       const v = this.thomas.y;
       rawL = Math.max(-0.92, Math.min(0.92, u / 4.2));
       rawR = Math.max(-0.92, Math.min(0.92, v / 4.2));
     } else {
-      // Tuned musical Lissajous harmonic ratio steered by pointer (nx, ny)
       const ratios = [1.5, 4 / 3, 5 / 4, 2.0, 5 / 3];
       const rIdx = Math.max(
         0,
-        Math.min(ratios.length - 1, Math.floor(((this.scopePtrX + 1) * 0.5) * ratios.length))
+        Math.min(ratios.length - 1, Math.floor(((this.scopePtrXSlew + 1) * 0.5) * ratios.length))
       );
+      this.lissRatioSlew += (ratios[rIdx] - this.lissRatioSlew) * this.poleAlpha(16.0);
       const f0 = 110.0;
-      const f1 = f0 * ratios[rIdx];
+      const f1 = f0 * this.lissRatioSlew + this.scopePtrYSlew * 0.65;
       this.lissPhase1 += f0 * twoPiOverSr;
-      this.lissPhase2 += (f1 + this.scopePtrY * 0.65) * twoPiOverSr;
+      this.lissPhase2 += f1 * twoPiOverSr;
       if (this.lissPhase1 > Math.PI * 2) this.lissPhase1 -= Math.PI * 2;
       if (this.lissPhase2 > Math.PI * 2) this.lissPhase2 -= Math.PI * 2;
       rawL = Math.sin(this.lissPhase1) * 0.72;
       rawR = Math.sin(this.lissPhase2) * 0.72;
     }
 
-    // Gentle DC blocker on audio output while preserving clean XY waveform shape
-    const hpL = rawL - this.dcPrevInL + 0.996 * this.dcPrevOutL;
-    this.dcPrevInL = rawL;
-    this.dcPrevOutL = hpL;
-    const hpR = rawR - this.dcPrevInR + 0.996 * this.dcPrevOutR;
-    this.dcPrevInR = rawR;
-    this.dcPrevOutR = hpR;
-    return [hpL, hpR];
+    // 5 Hz DC blocker keeps Lorenz & Thomas XY portraits geometrically centered & faithful
+    const hpL = rawL - this.scopeDcInL + this.dc5Alpha * this.scopeDcOutL;
+    this.scopeDcInL = rawL;
+    this.scopeDcOutL = hpL;
+    const hpR = rawR - this.scopeDcInR + this.dc5Alpha * this.scopeDcOutR;
+    this.scopeDcInR = rawR;
+    this.scopeDcOutR = hpR;
+    return [Math.tanh(hpL * 0.85) * 0.24, Math.tanh(hpR * 0.85) * 0.24];
   }
 
   process(_inputs, outputs) {
@@ -245,188 +437,332 @@ class ZSynthProcessor extends AudioWorkletProcessor {
     const dt = 1 / sr;
     const twoPiOverSr = (Math.PI * 2) / sr;
 
+    const ch1GainSlew = this.poleAlpha(18.0);
+    const ch1SettleFade = 0.45;
+    const archGainSlew = this.poleAlpha(12.0);
+    const archBpLoAlpha = this.poleAlpha(480.0);
+    const archBpHiAlpha = this.poleAlpha(2600.0);
+    const orbitAttack = this.poleAlpha(32.0);
+    const orbitDecay = this.poleAlpha(12.0);
+    const orbitLpAlpha = this.poleAlpha(1100.0);
+    const warpAttack = this.poleAlpha(24.0);
+    const warpDecay = this.poleAlpha(8.0);
+
     for (let i = 0; i < mainL.length; i++) {
-      this.smoothedVelocity += (this.targetVelocity - this.smoothedVelocity) * 0.0018;
+      this.smoothedVelocity += (this.targetVelocity - this.smoothedVelocity) * this.velSlew;
 
-      if (this.scopeActive) {
-        const [sx, sy] = this.stepScopeSample(sr, twoPiOverSr);
-        const outSampleL = Math.tanh(sx * 0.85) * 0.24;
-        const outSampleR = Math.tanh(sy * 0.85) * 0.24;
-        mainL[i] = outSampleL;
-        if (mainR) mainR[i] = outSampleR;
-        if (warpL) warpL[i] = 0;
-        if (warpR) warpR[i] = 0;
-        continue;
+      // 20ms smooth crossfade between Precision Instrument and XY Oscilloscope Mode
+      if (this.scopeActive && this.scopeMix < 1.0) {
+        this.scopeMix = Math.min(1.0, this.scopeMix + this.scopeRampStep);
+        if (this.scopeMix >= 1.0) {
+          this.ch1Gain = 0;
+          this.geigerClicks = [];
+          this.ksVoices = [];
+          this.microVoices = [];
+          this.sweepVoices = [];
+        }
+      } else if (!this.scopeActive && this.scopeMix > 0.0) {
+        this.scopeMix = Math.max(0.0, this.scopeMix - this.scopeRampStep);
       }
 
-      const targetMaster = this.active ? 1.0 : 0.0;
-      this.masterGain += (targetMaster - this.masterGain) * 0.003;
+      let scopeL = 0;
+      let scopeR = 0;
+      if (this.scopeMix > 0.0) {
+        [scopeL, scopeR] = this.stepScopeSample(sr, twoPiOverSr);
+      }
 
-      if (!this.active && this.masterGain < 1e-5) {
+      const navActive = this.active && this.scopeMix < 1.0;
+      const targetMaster = navActive ? 1.0 : 0.0;
+      this.masterGain += (targetMaster - this.masterGain) * this.masterSlew;
+
+      let instrL = 0;
+      let instrR = 0;
+      let outWarpSample = 0;
+
+      if (this.masterGain > 1e-5) {
+        let mixL = 0;
+        let mixR = 0;
+
+        // ---------------------------------------------------------------------
+        // Chamber 1 (Z in [-750, 0]): Acoustic Anamorphosis 3-partial chord
+        // ---------------------------------------------------------------------
+        const inCh1 = this.cameraZ >= -750;
+        if (this.smoothedVelocity > 8 && inCh1) {
+          this.ch1SettleTimer = 1.15;
+        } else if (this.ch1SettleTimer > 0) {
+          this.ch1SettleTimer = Math.max(0, this.ch1SettleTimer - dt);
+        }
+        const ch1Target =
+          inCh1 && this.ch1SettleTimer > 0
+            ? 0.062 * Math.min(1.0, this.ch1SettleTimer / ch1SettleFade)
+            : 0.0;
+        this.ch1Gain += (ch1Target - this.ch1Gain) * ch1GainSlew;
+        const detuneTarget = Math.min(1.0, Math.abs(this.cameraZ) / 750);
+        this.ch1DetuneSlew += (detuneTarget - this.ch1DetuneSlew) * this.ch1DetuneAlpha;
+
+        if (this.ch1Gain > 1e-5) {
+          const f0 = 220.0;
+          const f1 = f0 * 1.5 + this.ch1DetuneSlew * 8.5;
+          const f2 = f0 * 2.0 - this.ch1DetuneSlew * 11.0;
+          this.ch1Phase0 += f0 * twoPiOverSr;
+          this.ch1Phase1 += f1 * twoPiOverSr;
+          this.ch1Phase2 += f2 * twoPiOverSr;
+          if (this.ch1Phase0 > Math.PI * 2) this.ch1Phase0 -= Math.PI * 2;
+          if (this.ch1Phase1 > Math.PI * 2) this.ch1Phase1 -= Math.PI * 2;
+          if (this.ch1Phase2 > Math.PI * 2) this.ch1Phase2 -= Math.PI * 2;
+          const chord =
+            (Math.sin(this.ch1Phase0) * 0.55 +
+              Math.sin(this.ch1Phase1) * 0.30 +
+              Math.sin(this.ch1Phase2) * 0.15) *
+            this.ch1Gain;
+          mixL += chord;
+          mixR += chord;
+        } else {
+          this.ch1Gain = 0;
+        }
+
+        // ---------------------------------------------------------------------
+        // Chamber 2 (Z in [-2950, -1100]): Geiger-Counter Decryption (per-voice HPF)
+        // ---------------------------------------------------------------------
+        const inCh2 = this.cameraZ <= -1100 && this.cameraZ >= -2950;
+        if (inCh2 && this.smoothedVelocity > 18) {
+          this.geigerCooldown -= dt;
+          if (this.geigerCooldown <= 0) {
+            const speedNorm = Math.min(1.0, (this.smoothedVelocity - 18) / 1600);
+            this.geigerCooldown = 0.095 - speedNorm * 0.06;
+            const pan = this.nextNoise() * 0.45;
+            this.geigerClicks.push({
+              env: 0.095,
+              phase: 0,
+              pan,
+              hpPrevIn: 0,
+              hpPrevOut: 0,
+              decay: this.tauDecay(0.0012),
+            });
+            if (this.geigerClicks.length > 6) this.geigerClicks.shift();
+          }
+        } else {
+          this.geigerCooldown = 0;
+        }
+
+        const geigerHpAlpha = Math.exp((-2 * Math.PI * 2400.0) / sr);
+        for (let g = this.geigerClicks.length - 1; g >= 0; g--) {
+          const c = this.geigerClicks[g];
+          c.phase += 3600 * twoPiOverSr;
+          const clickSample = (Math.sin(c.phase) * 0.6 + this.nextNoise() * 0.4) * c.env;
+          const hp = clickSample - c.hpPrevIn + geigerHpAlpha * c.hpPrevOut;
+          c.hpPrevIn = clickSample;
+          c.hpPrevOut = hp;
+          mixL += hp * (1 - c.pan * 0.5);
+          mixR += hp * (1 + c.pan * 0.5);
+          c.env *= c.decay;
+          if (c.env < 0.0004) {
+            this.geigerClicks.splice(g, 1);
+          }
+        }
+
+        // ---------------------------------------------------------------------
+        // Chamber 3 (Z in [-5400, -3200]): Pitch-Accurate Fractional Karplus-Strong
+        // ---------------------------------------------------------------------
+        for (let k = this.ksVoices.length - 1; k >= 0; k--) {
+          const v = this.ksVoices[k];
+          const len = v.buf.length;
+          const delayed = v.buf[v.idx];
+          const nextIdx = (v.idx + 1) % len;
+          // 2-point loop LPF + allpass fractional phase compensation
+          const lpOut = (delayed + v.prevSample) * 0.5 * v.loopLoss;
+          v.prevSample = delayed;
+          const apOut = v.apCoeff * (lpOut - v.apPrevOut) + v.apPrevIn;
+          v.apPrevIn = lpOut;
+          v.apPrevOut = apOut;
+          v.buf[v.idx] = apOut;
+          v.idx = nextIdx;
+          v.age += dt;
+
+          if (v.stealing) {
+            v.stealGain = Math.max(0, v.stealGain - this.stealFadeRate);
+          }
+          const gSample = delayed * 0.16 * v.stealGain;
+          mixL += gSample * v.panL;
+          mixR += gSample * v.panR;
+          v.lastOut = v.lastOut * 0.99 + Math.abs(delayed) * 0.01;
+          if ((v.stealing && v.stealGain <= 0.0001) || (v.age > 0.14 && v.lastOut < 0.00015)) {
+            this.ksVoices.splice(k, 1);
+          }
+        }
+
+        // ---------------------------------------------------------------------
+        // Chamber 4 (Z in [-7800, -5800]): Velocity-Gated Helical Air Shimmer
+        // ---------------------------------------------------------------------
+        const inCh4 = this.cameraZ <= -5800 && this.cameraZ >= -7800;
+        const archTarget =
+          inCh4 && this.smoothedVelocity > 15
+            ? Math.min(1.0, (this.smoothedVelocity - 15) / 2200) * 0.042
+            : 0.0;
+        this.archGain += (archTarget - this.archGain) * archGainSlew;
+        if (this.archGain > 1e-5) {
+          const nL = this.nextNoise();
+          const nR = this.nextNoise();
+          this.archBpLpL += (nL - this.archBpLpL) * archBpHiAlpha;
+          this.archBpHpL += (this.archBpLpL - this.archBpHpL) * archBpLoAlpha;
+          this.archBpLpR += (nR - this.archBpLpR) * archBpHiAlpha;
+          this.archBpHpR += (this.archBpLpR - this.archBpHpR) * archBpLoAlpha;
+          mixL += (this.archBpLpL - this.archBpHpL) * this.archGain;
+          mixR += (this.archBpLpR - this.archBpHpR) * this.archGain;
+        } else {
+          this.archGain = 0;
+        }
+
+        // ---------------------------------------------------------------------
+        // 3D Orbit Gimbal Air Whisper (snaps cleanly to 0.0 when pointer pauses)
+        // ---------------------------------------------------------------------
+        if (this.orbitIdleTimer > 0) {
+          this.orbitIdleTimer = Math.max(0, this.orbitIdleTimer - dt);
+          if (this.orbitIdleTimer <= 0) {
+            this.orbitTargetVel = 0;
+          }
+        }
+        const orbitAlpha = this.orbitTargetVel > this.orbitSmoothedVel ? orbitAttack : orbitDecay;
+        this.orbitSmoothedVel += (this.orbitTargetVel - this.orbitSmoothedVel) * orbitAlpha;
+        if (this.orbitSmoothedVel > 1e-4) {
+          this.orbitLpL += (this.nextNoise() - this.orbitLpL) * orbitLpAlpha;
+          this.orbitLpR += (this.nextNoise() - this.orbitLpR) * orbitLpAlpha;
+          const og = this.orbitSmoothedVel * 0.022;
+          mixL += this.orbitLpL * og;
+          mixR += this.orbitLpR * og;
+        } else {
+          this.orbitSmoothedVel = 0;
+        }
+
+        // ---------------------------------------------------------------------
+        // Enriched Sonar Ping (52-80 Hz + 2nd/3rd harmonics + 1.8 kHz 4ms transient)
+        // ---------------------------------------------------------------------
+        const pulseDecay = this.tauDecay(0.45);
+        const transientDecay = this.tauDecay(0.0018);
+        for (let p = this.pulses.length - 1; p >= 0; p--) {
+          const pulse = this.pulses[p];
+          const pitch = 52 + 28 * Math.exp(-pulse.age * 3.5);
+          pulse.phase += pitch * twoPiOverSr;
+          pulse.phase2 += pitch * 2.0 * twoPiOverSr;
+          pulse.phase3 += pitch * 3.0 * twoPiOverSr;
+          pulse.transientPhase += 1800 * twoPiOverSr;
+          const body =
+            (Math.sin(pulse.phase) * 0.58 +
+              Math.sin(pulse.phase2) * 0.28 +
+              Math.sin(pulse.phase3) * 0.14) *
+            pulse.env;
+          const click = Math.sin(pulse.transientPhase) * pulse.transientEnv;
+          const totalP = body + click;
+          mixL += totalP;
+          mixR += totalP;
+          pulse.env *= pulseDecay;
+          pulse.transientEnv *= transientDecay;
+          pulse.age += dt;
+          if (pulse.env < 0.0002 && pulse.transientEnv < 0.0002) {
+            this.pulses.splice(p, 1);
+          }
+        }
+
+        // ---------------------------------------------------------------------
+        // Micro UI Voices (< 35ms) & Harmonic Sweeps (Wake / Portal / Shutter)
+        // ---------------------------------------------------------------------
+        for (let m = this.microVoices.length - 1; m >= 0; m--) {
+          const mv = this.microVoices[m];
+          if (mv.delay > 0) {
+            mv.delay -= 1;
+            continue;
+          }
+          let s = 0;
+          if (mv.kind === 'tone') {
+            mv.phase += mv.freq * twoPiOverSr;
+            if (mv.phase > Math.PI * 2) mv.phase -= Math.PI * 2;
+            s = Math.sin(mv.phase) * mv.env;
+          } else {
+            mv.lp += (this.nextNoise() - mv.lp) * mv.alpha;
+            s = mv.lp * mv.env;
+          }
+          mixL += s * mv.panL;
+          mixR += s * mv.panR;
+          mv.env *= mv.decay;
+          if (mv.env < 0.0002) {
+            this.microVoices.splice(m, 1);
+          }
+        }
+
+        for (let w = this.sweepVoices.length - 1; w >= 0; w--) {
+          const sw = this.sweepVoices[w];
+          const progress = Math.min(1.0, sw.age / sw.durSec);
+          const freq = sw.startFreq + (sw.endFreq - sw.startFreq) * progress;
+          sw.phase += freq * twoPiOverSr;
+          sw.phase2 += freq * 1.5 * twoPiOverSr;
+          if (sw.phase > Math.PI * 2) sw.phase -= Math.PI * 2;
+          if (sw.phase2 > Math.PI * 2) sw.phase2 -= Math.PI * 2;
+          const amp = sw.env * Math.sin(Math.PI * Math.pow(progress, 0.45));
+          const val = (Math.sin(sw.phase) + Math.sin(sw.phase2) * sw.harmonic2) * amp;
+          mixL += val;
+          mixR += val;
+          sw.age += dt;
+          if (sw.age >= sw.durSec) {
+            this.sweepVoices.splice(w, 1);
+          }
+        }
+
+        const rawOutL = mixL * this.masterGain;
+        const rawOutR = mixR * this.masterGain;
+
+        // 20 Hz DC blocker on Precision Instrument Output 0
+        const dcL = rawOutL - this.out0DcInL + this.dc20Alpha * this.out0DcOutL;
+        this.out0DcInL = rawOutL;
+        this.out0DcOutL = dcL;
+        const dcR = rawOutR - this.out0DcInR + this.dc20Alpha * this.out0DcOutR;
+        this.out0DcInR = rawOutR;
+        this.out0DcOutR = dcR;
+
+        instrL = Math.tanh(dcL);
+        instrR = Math.tanh(dcR);
+
+        // ---------------------------------------------------------------------
+        // Output 1: High-Speed HRTF Warp Fly-By bus (strictly |vel| >= 900)
+        // ---------------------------------------------------------------------
+        if (this.warpBurstTimer > 0) {
+          this.warpBurstTimer = Math.max(0, this.warpBurstTimer - dt);
+        }
+        const warpSpeedNorm =
+          this.smoothedVelocity >= 900
+            ? Math.min(1.0, (this.smoothedVelocity - 900) / 3400)
+            : 0.0;
+        const burstNorm =
+          this.warpBurstTimer > 0 ? Math.min(1.0, this.warpBurstTimer / 0.25) * 0.72 : 0.0;
+        const warpTarget = Math.max(warpSpeedNorm, burstNorm);
+        const wSlew = warpTarget > this.warpGain ? warpAttack : warpDecay;
+        this.warpGain += (warpTarget - this.warpGain) * wSlew;
+
+        if (this.warpGain > 1e-4) {
+          const cutoffHz = 240 + this.warpGain * 2200;
+          const wAlpha = this.poleAlpha(cutoffHz);
+          const n = this.nextNoise();
+          this.warpLp1 += (n - this.warpLp1) * wAlpha;
+          this.warpLp2 += (this.warpLp1 - this.warpLp2) * wAlpha;
+          const rawW = this.warpLp2 * this.warpGain * 0.14 * this.masterGain;
+          const dcWL = rawW - this.out1DcInL + this.dc20Alpha * this.out1DcOutL;
+          this.out1DcInL = rawW;
+          this.out1DcOutL = dcWL;
+          outWarpSample = Math.tanh(dcWL);
+        } else {
+          this.warpGain = 0;
+          outWarpSample = 0;
+        }
+      } else {
         this.masterGain = 0;
-        mainL[i] = 0;
-        if (mainR) mainR[i] = 0;
-        if (warpL) warpL[i] = 0;
-        if (warpR) warpR[i] = 0;
-        continue;
-      }
-
-      let mixL = 0;
-      let mixR = 0;
-
-      // -----------------------------------------------------------------------
-      // Chamber 1 (Z in [-750, 0]): Acoustic Anamorphosis 3-partial chord
-      // Auto-fades to exact 0.0 within ~1.15s of coming to rest
-      // -----------------------------------------------------------------------
-      const inCh1 = this.cameraZ >= -750;
-      if (this.smoothedVelocity > 8 && inCh1) {
-        this.ch1SettleTimer = 1.15;
-      } else if (this.ch1SettleTimer > 0) {
-        this.ch1SettleTimer = Math.max(0, this.ch1SettleTimer - dt);
-      }
-      const ch1Target = inCh1 && this.ch1SettleTimer > 0
-        ? 0.068 * Math.min(1.0, this.ch1SettleTimer / 0.45)
-        : 0.0;
-      this.ch1Gain += (ch1Target - this.ch1Gain) * 0.0018;
-      if (this.ch1Gain > 1e-5) {
-        const detuneRatio = Math.min(1.0, Math.abs(this.cameraZ) / 750);
-        const f0 = 220.0;
-        const f1 = f0 * 1.5 + detuneRatio * 8.5;
-        const f2 = f0 * 2.0 - detuneRatio * 11.0;
-        this.ch1Phase0 += f0 * twoPiOverSr;
-        this.ch1Phase1 += f1 * twoPiOverSr;
-        this.ch1Phase2 += f2 * twoPiOverSr;
-        if (this.ch1Phase0 > Math.PI * 2) this.ch1Phase0 -= Math.PI * 2;
-        if (this.ch1Phase1 > Math.PI * 2) this.ch1Phase1 -= Math.PI * 2;
-        if (this.ch1Phase2 > Math.PI * 2) this.ch1Phase2 -= Math.PI * 2;
-        const chord =
-          (Math.sin(this.ch1Phase0) * 0.55 +
-            Math.sin(this.ch1Phase1) * 0.30 +
-            Math.sin(this.ch1Phase2) * 0.15) *
-          this.ch1Gain;
-        mixL += chord;
-        mixR += chord;
-      } else {
-        this.ch1Gain = 0;
-      }
-
-      // -----------------------------------------------------------------------
-      // Chamber 2 (Z in [-2950, -1100]): Geiger-Counter Decryption micro-clicks
-      // Strictly active only while moving (|vel| > 18); instantly silent at rest
-      // -----------------------------------------------------------------------
-      const inCh2 = this.cameraZ <= -1100 && this.cameraZ >= -2950;
-      if (inCh2 && this.smoothedVelocity > 18) {
-        this.geigerCooldown -= dt;
-        if (this.geigerCooldown <= 0) {
-          const speedNorm = Math.min(1.0, (this.smoothedVelocity - 18) / 1600);
-          this.geigerCooldown = 0.095 - speedNorm * 0.06; // 35..95ms cadence
-          const pan = this.nextNoise() * 0.45;
-          this.geigerClicks.push({ env: 0.11, phase: 0, pan });
-          if (this.geigerClicks.length > 6) this.geigerClicks.shift();
-        }
-      } else {
-        this.geigerCooldown = 0;
-      }
-
-      for (let g = this.geigerClicks.length - 1; g >= 0; g--) {
-        const c = this.geigerClicks[g];
-        c.phase += 3600 * twoPiOverSr;
-        const clickSample = (Math.sin(c.phase) * 0.6 + this.nextNoise() * 0.4) * c.env;
-        const hp = clickSample - this.geigerHpPrevIn + 0.72 * this.geigerHpPrevOut;
-        this.geigerHpPrevIn = clickSample;
-        this.geigerHpPrevOut = hp;
-        mixL += hp * (1 - c.pan * 0.5);
-        mixR += hp * (1 + c.pan * 0.5);
-        c.env *= 0.945; // ~2ms crisp Leica-shutter decay
-        if (c.env < 0.0005) {
-          this.geigerClicks.splice(g, 1);
-        }
-      }
-
-      // -----------------------------------------------------------------------
-      // Chamber 3 (Z in [-5400, -3200]): Karplus-Strong Plucked Metallic Wire
-      // -----------------------------------------------------------------------
-      for (let k = this.ksVoices.length - 1; k >= 0; k--) {
-        const v = this.ksVoices[k];
-        const len = v.buf.length;
-        const curr = v.buf[v.idx];
-        const nextIdx = (v.idx + 1) % len;
-        const filtered = (curr + v.buf[nextIdx]) * 0.5 * 0.9965;
-        v.buf[v.idx] = filtered;
-        v.idx = nextIdx;
-        v.age += dt;
-        const gainSample = curr * 0.18;
-        mixL += gainSample * v.panL;
-        mixR += gainSample * v.panR;
-        v.lastOut = v.lastOut * 0.99 + Math.abs(curr) * 0.01;
-        if (v.age > 0.12 && v.lastOut < 0.00018) {
-          this.ksVoices.splice(k, 1);
-        }
-      }
-
-      // -----------------------------------------------------------------------
-      // Discrete Sonar Ping & 1000-unit Calibration Ticks
-      // -----------------------------------------------------------------------
-      for (let p = this.pulses.length - 1; p >= 0; p--) {
-        const pulse = this.pulses[p];
-        const pitch = 52 + 28 * Math.exp(-pulse.age * 3.5);
-        pulse.phase += pitch * twoPiOverSr;
-        pulse.overtonePhase += pitch * 3.0 * twoPiOverSr;
-        const body = (Math.sin(pulse.phase) * 0.8 + Math.sin(pulse.overtonePhase) * 0.2) * pulse.env;
-        mixL += body;
-        mixR += body;
-        pulse.env *= 0.99988;
-        pulse.age += dt;
-        if (pulse.env < 0.0002) {
-          this.pulses.splice(p, 1);
-        }
-      }
-
-      for (let t = this.ticks.length - 1; t >= 0; t--) {
-        const tick = this.ticks[t];
-        tick.phase += tick.freq * twoPiOverSr;
-        const tickVal = Math.sin(tick.phase) * tick.env;
-        mixL += tickVal;
-        mixR += tickVal;
-        tick.env *= 0.9966;
-        if (tick.env < 0.00025) {
-          this.ticks.splice(t, 1);
-        }
-      }
-
-      mainL[i] = Math.tanh(mixL * this.masterGain);
-      if (mainR) {
-        mainR[i] = Math.tanh(mixR * this.masterGain);
-      }
-
-      // -----------------------------------------------------------------------
-      // Output 1: High-Speed HRTF Warp Fly-By bus (strictly |vel| >= 900 or warp burst)
-      // -----------------------------------------------------------------------
-      if (this.warpBurstTimer > 0) {
-        this.warpBurstTimer = Math.max(0, this.warpBurstTimer - dt);
-      }
-      const warpSpeedNorm =
-        this.smoothedVelocity >= 900
-          ? Math.min(1.0, (this.smoothedVelocity - 900) / 3400)
-          : 0.0;
-      const burstNorm = this.warpBurstTimer > 0 ? Math.min(1.0, this.warpBurstTimer / 0.25) * 0.72 : 0.0;
-      const warpTarget = Math.max(warpSpeedNorm, burstNorm);
-      this.warpGain += (warpTarget - this.warpGain) * (warpTarget > this.warpGain ? 0.008 : 0.0022);
-
-      if (this.warpGain > 1e-4) {
-        const cutoffHz = 240 + this.warpGain * 2200;
-        const alpha = Math.min(0.45, twoPiOverSr * cutoffHz);
-        const n = this.nextNoise();
-        this.warpLp1 += (n - this.warpLp1) * alpha;
-        this.warpLp2 += (this.warpLp1 - this.warpLp2) * alpha;
-        const wSample = Math.tanh(this.warpLp2 * this.warpGain * 0.16 * this.masterGain);
-        if (warpL) warpL[i] = wSample;
-        if (warpR) warpR[i] = wSample;
-      } else {
         this.warpGain = 0;
-        if (warpL) warpL[i] = 0;
-        if (warpR) warpR[i] = 0;
       }
+
+      const finalL = instrL * (1.0 - this.scopeMix) + scopeL * this.scopeMix;
+      const finalR = instrR * (1.0 - this.scopeMix) + scopeR * this.scopeMix;
+      mainL[i] = finalL;
+      if (mainR) mainR[i] = finalR;
+      if (warpL) warpL[i] = outWarpSample * (1.0 - this.scopeMix);
+      if (warpR) warpR[i] = outWarpSample * (1.0 - this.scopeMix);
     }
 
     return true;

@@ -1022,6 +1022,7 @@ async function bootstrap(): Promise<void> {
   let activeOverlayNodeId: number | null = null;
   let activePortalReturnZ: number | null = null;
   let activePortalProject: ProjectNodeSpec | null = null;
+  let activeInspectKind: 'experience' | 'project' | 'archive' | 'terminal' | null = null;
   let portalRoomEntered = false;
   let lastFocusedElement: HTMLElement | null = null;
   let isInspecting3D = false;
@@ -1030,6 +1031,7 @@ async function bootstrap(): Promise<void> {
   let orbitPointerId: number | null = null;
   let orbitLastX = 0;
   let orbitLastY = 0;
+  let orbitPrevMs = 0;
   let orbitDragDistance = 0;
   let suppressNextNodeClick = false;
   let cycleCount = 1;
@@ -1197,14 +1199,23 @@ async function bootstrap(): Promise<void> {
 
   const closeOverlay = (restoreFocus = true, flyBackPortal = true): void => {
     const portalReturnZ = activePortalReturnZ;
+    const prevKind = activeInspectKind;
+    const wasPortalEntered = portalRoomEntered;
     activeOverlayNodeId = null;
     activePortalReturnZ = null;
     activePortalProject = null;
+    activeInspectKind = null;
     portalRoomEntered = false;
     isInspecting3D = false;
     orbitYaw = 0;
     orbitPitch = 0;
     orbitPointerId = null;
+    audio.updateOrbitVelocity(0);
+    if (wasPortalEntered) {
+      audio.playPortalSeal(false);
+    } else if (prevKind === 'experience' || prevKind === 'archive') {
+      audio.playDossierFold();
+    }
     canvas.setPortalRoom(0, 0);
     clearEphemeral3D();
     canvas.setOrbit(0, 0);
@@ -1320,6 +1331,7 @@ async function bootstrap(): Promise<void> {
         if (addr && navigator.clipboard?.writeText) {
           void navigator.clipboard.writeText(addr).then(() => {
             copyBtn.textContent = 'Copied';
+            audio.playTerminalChirp();
           });
         }
       });
@@ -1405,6 +1417,7 @@ async function bootstrap(): Promise<void> {
     metricMode = METRIC_CYCLE[(idx + 1) % METRIC_CYCLE.length]!;
     canvas.setFxOptions({ metricMode });
     hud.setMetricMode(metricMode);
+    audio.playMetricShift(metricMode);
   };
 
   const toggleThemeMode = (): void => {
@@ -1412,6 +1425,7 @@ async function bootstrap(): Promise<void> {
     document.documentElement.dataset.theme = themeMode;
     canvas.setTheme(themeMode);
     hud.setThemeMode(themeMode);
+    audio.playThemeShutter(themeMode === 'phosphor');
   };
 
   const audio = createSpatialAudioController();
@@ -1453,8 +1467,10 @@ async function bootstrap(): Promise<void> {
         canvas.flyTo({ x: 0, y: 0, z }, { duration: reducedMotion ? 0 : 120 });
         hud.setActiveChamberByZ(z);
         rmStage.showChamber(z);
+        audio.playVernierRatchet(Math.max(0, Math.min(1, -z / 8950)));
       },
       onDrawerToggle(open) {
+        audio.playDrawerDetent(open);
         if (open && (activeOverlayNodeId !== null || overlayRoot.innerHTML !== '')) {
           closeOverlay(false, false);
         }
@@ -1496,6 +1512,7 @@ async function bootstrap(): Promise<void> {
     if (portalRoomEntered) return;
     portalRoomEntered = true;
     canvas.setPortalRoom(proj.portalId, 1.0);
+    audio.playPortalSeal(true);
     clearEphemeral3D();
     const roomZ = proj.z - 280;
     spawnFloating3DPlate({
@@ -1531,7 +1548,9 @@ async function bootstrap(): Promise<void> {
     clearEphemeral3D();
     canvas.setPortalRoom(0, 0);
     activePortalProject = null;
+    activeInspectKind = 'experience';
     portalRoomEntered = false;
+    audio.playDossierUnfold();
     canvas.flyTo(
       { x: exp.x, y: exp.y, z: exp.z + 90 },
       { duration: reducedMotion ? 0 : 650 }
@@ -1632,6 +1651,7 @@ async function bootstrap(): Promise<void> {
     const resolvedId = nodeId ?? nodeIdByProjectId.get(proj.id) ?? null;
     clearEphemeral3D();
     activePortalProject = proj;
+    activeInspectKind = 'project';
     portalRoomEntered = false;
     canvas.setPortalRoom(0, 0);
 
@@ -1668,7 +1688,9 @@ async function bootstrap(): Promise<void> {
     clearEphemeral3D();
     canvas.setPortalRoom(0, 0);
     activePortalProject = null;
+    activeInspectKind = 'archive';
     portalRoomEntered = false;
+    audio.playSpecimenExtract();
 
     const extractZ = entry.z - 160;
     canvas.flyTo(
@@ -1718,7 +1740,9 @@ async function bootstrap(): Promise<void> {
     clearEphemeral3D();
     canvas.setPortalRoom(0, 0);
     activePortalProject = null;
+    activeInspectKind = 'terminal';
     portalRoomEntered = false;
+    audio.playTerminalChirp();
 
     // Spawn in-world spatial confirmation readout inside the octagonal Thomas Attractor console
     spawnFloating3DPlate({
@@ -1863,6 +1887,12 @@ async function bootstrap(): Promise<void> {
           const tierIdx = hoveredProj.z > -4100 ? 0 : hoveredProj.z > -4500 ? 1 : 2;
           const pan = Math.max(-0.85, Math.min(0.85, hoveredProj.x / 220));
           audio.pluckWire(tierIdx, pan);
+        } else if (experienceByNodeId.has(event.nodeId)) {
+          audio.playPaperTick();
+        } else if (archiveIndexByNodeId.has(event.nodeId)) {
+          audio.playArchivePip(event.z);
+        } else if (terminalByNodeId.has(event.nodeId)) {
+          audio.playKeycapTick();
         }
       }
     }
@@ -1873,6 +1903,7 @@ async function bootstrap(): Promise<void> {
     orbitPointerId = event.pointerId;
     orbitLastX = event.clientX;
     orbitLastY = event.clientY;
+    orbitPrevMs = performance.now();
     orbitDragDistance = 0;
     suppressNextNodeClick = false;
     canvasEl.style.cursor = 'grabbing';
@@ -1880,22 +1911,28 @@ async function bootstrap(): Promise<void> {
 
   window.addEventListener('pointermove', (event: PointerEvent) => {
     if (!isInspecting3D || orbitPointerId !== event.pointerId) return;
+    const now = performance.now();
+    const dtMs = Math.max(4, now - orbitPrevMs);
+    orbitPrevMs = now;
     const dx = event.clientX - orbitLastX;
     const dy = event.clientY - orbitLastY;
     orbitLastX = event.clientX;
     orbitLastY = event.clientY;
-    orbitDragDistance += Math.hypot(dx, dy);
+    const dist = Math.hypot(dx, dy);
+    orbitDragDistance += dist;
     if (orbitDragDistance > 5) {
       suppressNextNodeClick = true;
     }
     orbitYaw += dx * 0.0085;
     orbitPitch = Math.max(-1.25, Math.min(1.25, orbitPitch + dy * 0.0085));
     canvas.setOrbit(orbitYaw, orbitPitch);
+    audio.updateOrbitVelocity(Math.min(1.0, (dist / dtMs) * 0.35));
   });
 
   const endOrbitDrag = (event: PointerEvent): void => {
     if (orbitPointerId !== event.pointerId) return;
     orbitPointerId = null;
+    audio.updateOrbitVelocity(0);
     if (suppressNextNodeClick) {
       window.setTimeout(() => {
         suppressNextNodeClick = false;
