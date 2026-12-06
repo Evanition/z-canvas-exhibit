@@ -136,11 +136,27 @@ fn fs_mask(in: MaskVsOut) -> @location(0) vec4<f32> {
     let d = sd_rounded_box(in.local_pos, in.half_size, effective_radius);
     let aa = max(fwidth(d), 0.75);
     let outer_mask = 1.0 - smoothstep(-aa, aa * 0.25, d);
+    let border_px = max(2.2, in.border_width * 1.4);
+    let near_fade = smoothstep(130.0, 340.0, in.view_dist);
+    if (outer_mask < 0.02 || d > -border_px || near_fade < 0.02) {
+        discard;
+    }
+
+    // Writes StencilRef = 1 strictly inside the inset interior (ColorWrites::empty)
+    return vec4<f32>(0.0, 0.0, 0.0, 0.0);
+}
+
+@fragment
+fn fs_border(in: MaskVsOut) -> @location(0) vec4<f32> {
+    let effective_radius = select(in.corner_radius, 0.0, fx.instrument_params.x < 0.5);
+    let d = sd_rounded_box(in.local_pos, in.half_size, effective_radius);
+    let aa = max(fwidth(d), 0.75);
+    let outer_mask = 1.0 - smoothstep(-aa, aa * 0.25, d);
     if (outer_mask < 0.02) {
         discard;
     }
 
-    let bw = min(in.border_width, min(in.half_size.x, in.half_size.y));
+    let bw = min(max(2.2, in.border_width * 1.4), min(in.half_size.x, in.half_size.y));
     let border_mask = smoothstep(-bw - aa, -bw + aa, d);
     let orange = vec3<f32>(1.0, 0.231, 0.0) * select(1.0, 1.25, fx.instrument_params.x > 0.5);
     let is_hovered = (in.flags & 4u) != 0u;
@@ -148,10 +164,16 @@ fn fs_mask(in: MaskVsOut) -> @location(0) vec4<f32> {
     let energy = clamp(fx.fx_flags.z, 0.18, 1.0);
     let isolation = clamp(fx.inspect_params.w, 0.0, 1.0);
     let active_lift = max(smoothstep(0.18, 0.85, energy) * 0.45, select(0.0, 1.0, is_hovered || is_selected || isolation > 0.1));
-    let border_alpha = mix(0.48, 0.95, active_lift);
+    let near_fade = smoothstep(130.0, 340.0, in.view_dist);
+    let far_p = camera.planes_vel_time.y;
+    let far_vis = 1.0 - smoothstep(far_p * 0.72, far_p, in.view_dist);
+    let border_alpha = mix(0.50, 0.95, active_lift) * near_fade * far_vis;
+    let final_a = border_mask * outer_mask * border_alpha;
+    if (final_a < 0.005) {
+        discard;
+    }
 
-    // Interior stays transparent (alpha 0.0) while writing StencilRef = 1; hairline frame draws recessed #FF3B00
-    return vec4<f32>(orange, border_mask * outer_mask * border_alpha);
+    return vec4<f32>(orange, final_a);
 }
 
 struct InteriorVsOut {

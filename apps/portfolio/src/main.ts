@@ -383,7 +383,7 @@ async function bootstrap(): Promise<void> {
       );
       ringVertices.push(verts);
 
-      // Perspective-compensated architectural plate (equal apparent size at Z = -2000)
+      // Perspective-compensated architectural plate with warm opaque paper backing
       const distRatio = (-1400 - exp.z) / 600;
       const nodeId = canvas.addNode({
         x: exp.x,
@@ -391,9 +391,9 @@ async function bootstrap(): Promise<void> {
         z: exp.z,
         width: exp.width,
         height: exp.height,
-        color: exp.color,
+        color: [0.95, 0.94, 0.91, 0.96],
         cornerRadius: 0,
-        borderWidth: 1.5,
+        borderWidth: 1.6,
         interactive: true,
         visible: true,
         chamberId: 2,
@@ -401,12 +401,26 @@ async function bootstrap(): Promise<void> {
       experienceByNodeId.set(nodeId, exp);
       nodeIdByExperienceId.set(exp.id, nodeId);
 
-      // XOR-decrypting bitpack milestone typography inside each plate
-      const orgSize = 6.2 * distRatio;
-      const roleSize = 8.4 * distRatio;
-      const periodSize = 5.8 * distRatio;
-      const orgW = estimateBitpackWidth(exp.shortLabel, orgSize, 0.05);
-      const roleW = estimateBitpackWidth(exp.role.toUpperCase(), roleSize, 0.05);
+      // Colored Swiss header rule matching role category
+      canvas.addLine({
+        x0: exp.x - exp.width * 0.5,
+        y0: exp.y + exp.height * 0.5 - 1.5,
+        z0: exp.z + 0.5,
+        x1: exp.x + exp.width * 0.5,
+        y1: exp.y + exp.height * 0.5 - 1.5,
+        z1: exp.z + 0.5,
+        thickness: 2.8,
+        color: exp.color,
+        focalZ: exp.z,
+        groupId: 2,
+      });
+
+      // XOR-decrypting bitpack milestone typography inside each plate (sized <= 86% plate width)
+      const orgSize = 5.1 * distRatio;
+      const roleSize = 6.5 * distRatio;
+      const periodSize = 4.9 * distRatio;
+      const orgW = estimateBitpackWidth(exp.shortLabel, orgSize, 0.04);
+      const roleW = estimateBitpackWidth(exp.role.toUpperCase(), roleSize, 0.04);
       const periodW = estimateBitpackWidth(exp.period.toUpperCase(), periodSize, 0.04);
 
       canvas.addText({
@@ -416,9 +430,9 @@ async function bootstrap(): Promise<void> {
         z: exp.z + 0.6,
         mode: 'bitpack-u32',
         fontSize: orgSize,
-        color: [0.95, 0.94, 0.91, 0.95],
+        color: exp.color,
         focalZ: exp.z,
-        letterSpacing: 0.05,
+        letterSpacing: 0.04,
         chamberId: 2,
       });
       canvas.addText({
@@ -428,9 +442,9 @@ async function bootstrap(): Promise<void> {
         z: exp.z + 0.6,
         mode: 'bitpack-u32',
         fontSize: roleSize,
-        color: [0.98, 0.98, 0.97, 1.0],
+        color: [0.067, 0.067, 0.067, 1.0],
         focalZ: exp.z,
-        letterSpacing: 0.05,
+        letterSpacing: 0.04,
         chamberId: 2,
       });
       canvas.addText({
@@ -440,7 +454,7 @@ async function bootstrap(): Promise<void> {
         z: exp.z + 0.6,
         mode: 'bitpack-u32',
         fontSize: periodSize,
-        color: [0.92, 0.91, 0.89, 0.9],
+        color: [0.275, 0.271, 0.259, 0.94],
         focalZ: exp.z,
         letterSpacing: 0.04,
         chamberId: 2,
@@ -493,10 +507,10 @@ async function bootstrap(): Promise<void> {
       const tier = PROJECT_TIERS[tierIdx]!;
       const distRatio = (-3600 - tier.z) / 600;
 
-      // Translucent architectural Z-plane (non-interactive so deeper portals remain clickable)
+      // Translucent architectural Z-plane with staggered vertical staging (y = +24, -6, -36)
       canvas.addNode({
         x: 0,
-        y: 0,
+        y: tier.y,
         z: tier.z,
         width: tier.width,
         height: tier.height,
@@ -511,10 +525,10 @@ async function bootstrap(): Promise<void> {
       canvas.addText({
         text: tier.name,
         x: -tier.width * 0.5 + 14 * distRatio,
-        y: tier.height * 0.5 - 16 * distRatio,
+        y: tier.y + tier.height * 0.5 - 16 * distRatio,
         z: tier.z + 0.5,
         mode: 'bitpack-u32',
-        fontSize: 9.2 * distRatio,
+        fontSize: 8.6 * distRatio,
         color: [0.067, 0.067, 0.067, 0.95],
         focalZ: tier.z,
         letterSpacing: 0.05,
@@ -540,8 +554,8 @@ async function bootstrap(): Promise<void> {
         projectByNodeId.set(nodeId, proj);
         nodeIdByProjectId.set(proj.id, nodeId);
 
-        const titleSize = 7.4 * distRatio;
-        const catSize = 5.6 * distRatio;
+        const titleSize = 6.0 * distRatio;
+        const catSize = 4.6 * distRatio;
         const titleW = estimateBitpackWidth(proj.shortLabel, titleSize, 0.04);
         const catW = estimateBitpackWidth(proj.category.toUpperCase(), catSize, 0.04);
 
@@ -579,10 +593,10 @@ async function bootstrap(): Promise<void> {
         const hw1 = nextTier.width * 0.5;
         const hh1 = nextTier.height * 0.5;
         const cornerPairs: Array<[number, number, number, number]> = [
-          [-hw0, -hh0, -hw1, -hh1],
-          [hw0, -hh0, hw1, -hh1],
-          [hw0, hh0, hw1, hh1],
-          [-hw0, hh0, -hw1, hh1],
+          [-hw0, tier.y - hh0, -hw1, nextTier.y - hh1],
+          [hw0, tier.y - hh0, hw1, nextTier.y - hh1],
+          [hw0, tier.y + hh0, hw1, nextTier.y + hh1],
+          [-hw0, tier.y + hh0, -hw1, nextTier.y + hh1],
         ];
         for (const [x0, y0, x1, y1] of cornerPairs) {
           canvas.addLine({
@@ -703,17 +717,17 @@ async function bootstrap(): Promise<void> {
   // =========================================================================
   {
     const header = 'ARCHIVE // EXPERIMENTS & FIELD NOTES';
-    const headerW = estimateBitpackWidth(header, 12.5, 0.06);
+    const headerW = estimateBitpackWidth(header, 10.5, 0.05);
     canvas.addText({
       text: header,
       x: -headerW * 0.5,
-      y: 150,
-      z: -6020,
+      y: 122,
+      z: -6080,
       mode: 'bitpack-u32',
-      fontSize: 12.5,
+      fontSize: 10.5,
       color: [0.067, 0.067, 0.067, 0.94],
-      focalZ: -6020,
-      letterSpacing: 0.06,
+      focalZ: -6080,
+      letterSpacing: 0.05,
       chamberId: 4,
     });
 
@@ -845,28 +859,28 @@ async function bootstrap(): Promise<void> {
       });
       terminalByNodeId.set(nodeId, action);
 
-      const labelW = estimateBitpackWidth(action.label, 9.2, 0.05);
+      const labelW = estimateBitpackWidth(action.label, 8.8, 0.05);
       canvas.addText({
         text: action.label,
         x: action.x - labelW * 0.5,
         y: action.y + 8,
         z: action.z + 0.6,
         mode: 'bitpack-u32',
-        fontSize: 9.2,
+        fontSize: 8.8,
         color: [0.98, 0.99, 1.0, 1.0],
         focalZ: action.z,
         letterSpacing: 0.05,
         chamberId: 5,
       });
 
-      const subW = estimateBitpackWidth(action.sublabel, 6.8, 0.04);
+      const subW = estimateBitpackWidth(action.sublabel, 6.4, 0.04);
       canvas.addText({
         text: action.sublabel,
         x: action.x - subW * 0.5,
         y: action.y - 11,
         z: action.z + 0.6,
         mode: 'bitpack-u32',
-        fontSize: 6.8,
+        fontSize: 6.4,
         color: [0.84, 0.88, 0.94, 0.92],
         focalZ: action.z,
         letterSpacing: 0.04,
@@ -970,6 +984,7 @@ async function bootstrap(): Promise<void> {
     orbitPointerId = null;
     canvas.setOrbit(0, 0);
     canvas.setFocusIsolation(null, 0);
+    canvas.setScatterStrength(hudRef?.getScatterEnabled() ? 1.0 : 0.0);
     overlayRoot.classList.remove('is-open', 'is-docked');
     overlayRoot.innerHTML = '';
     if (flyBackPortal && portalReturnZ !== null) {
@@ -1055,11 +1070,15 @@ async function bootstrap(): Promise<void> {
 
     if (inspectable) {
       activePortalReturnZ = payload.returnZ ?? null;
+      hudRef?.setDrawerOpen(false);
+      canvas.setScatterStrength(0.0);
       canvas.setFocusIsolation(payload.focusZ ?? latestCameraZ, 0.85);
       overlayRoot.classList.remove('is-open');
       overlayRoot.classList.add('is-docked');
     } else {
       activePortalReturnZ = null;
+      hudRef?.setDrawerOpen(false);
+      canvas.setScatterStrength(hudRef?.getScatterEnabled() ? 1.0 : 0.0);
       canvas.setFocusIsolation(null, 0);
       overlayRoot.classList.remove('is-docked');
       overlayRoot.classList.add('is-open');
@@ -1237,6 +1256,11 @@ async function bootstrap(): Promise<void> {
         canvas.flyTo({ x: 0, y: 0, z }, { duration: reducedMotion ? 0 : 120 });
         hud.setActiveChamberByZ(z);
         rmStage.showChamber(z);
+      },
+      onDrawerToggle(open) {
+        if (open && (activeOverlayNodeId !== null || overlayRoot.innerHTML !== '')) {
+          closeOverlay(false, false);
+        }
       },
       onToggleScatter(enabled) {
         canvas.setScatterStrength(enabled ? 1.0 : 0.0);

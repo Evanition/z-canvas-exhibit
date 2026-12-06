@@ -267,13 +267,14 @@ fn eval_sdf_portal(uv_aspect: vec2<f32>, parallax: vec2<f32>, time: f32, node_id
         }
     }
 
+    if (!hit) {
+        return vec4<f32>(0.0, 0.0, 0.0, 0.0);
+    }
+
     let theme_invert = fx.instrument_params.x;
+    let p = ro + rd * t_ray;
+    let n = portal_normal(p, time, seed_phase);
     if (theme_invert < 0.5) {
-        if (!hit) {
-            return vec4<f32>(0.0, 0.0, 0.0, 0.0);
-        }
-        let p = ro + rd * t_ray;
-        let n = portal_normal(p, time, seed_phase);
         let fresnel = pow(1.0 - max(dot(n, -rd), 0.0), 2.1);
         let key = max(dot(n, normalize(vec3<f32>(0.6, 0.8, 0.7))), 0.0);
         let cobalt = vec3<f32>(0.0, 0.267, 0.8);
@@ -284,23 +285,14 @@ fn eval_sdf_portal(uv_aspect: vec2<f32>, parallax: vec2<f32>, time: f32, node_id
         return vec4<f32>(rgb, mix(0.18, 0.26, lift) + fresnel * mix(0.15, 0.26, lift));
     }
 
-    let bg = vec3<f32>(0.02, 0.03, 0.07);
-    let glow = exp(-max(min_d, 0.0) * 14.0);
-    var rgb = bg + mix(vec3<f32>(0.15, 0.82, 1.0), vec3<f32>(0.95, 0.28, 0.88), 0.4) * glow * mix(0.28, 0.55, lift);
-
-    if (hit) {
-        let p = ro + rd * t_ray;
-        let n = portal_normal(p, time, seed_phase);
-        let fresnel = pow(1.0 - max(dot(n, -rd), 0.0), 2.2);
-        let key = max(dot(n, normalize(vec3<f32>(0.6, 0.8, 0.7))), 0.0);
-        let cyan = vec3<f32>(0.22, 0.94, 1.0);
-        let magenta = vec3<f32>(0.98, 0.32, 0.86);
-        let rim = mix(cyan, magenta, 0.5 + 0.5 * sin(time * 1.3 + p.y * 3.0));
-        rgb = mix(accent * 0.22 + vec3<f32>(0.08, 0.14, 0.26) * key, rim * mix(0.75, 1.25, lift), fresnel);
-        rgb = rgb + rim * (mix(0.14, 0.25, lift) * key);
-    }
-
-    return vec4<f32>(rgb, 0.95);
+    let fresnel = pow(1.0 - max(dot(n, -rd), 0.0), 2.2);
+    let key = max(dot(n, normalize(vec3<f32>(0.6, 0.8, 0.7))), 0.0);
+    let cyan = vec3<f32>(0.22, 0.94, 1.0);
+    let magenta = vec3<f32>(0.98, 0.32, 0.86);
+    let rim = mix(cyan, magenta, 0.5 + 0.5 * sin(time * 1.3 + p.y * 3.0));
+    var rgb = mix(accent * 0.22 + vec3<f32>(0.08, 0.14, 0.26) * key, rim * mix(0.75, 1.25, lift), fresnel);
+    rgb = rgb + rim * (mix(0.14, 0.25, lift) * key);
+    return vec4<f32>(rgb, mix(0.72, 0.95, max(fresnel, lift * 0.8)));
 }
 
 fn eval_oscilloscope(uv_aspect: vec2<f32>, time: f32, scroll_vel: f32, node_id: u32, accent: vec3<f32>) -> vec4<f32> {
@@ -339,12 +331,16 @@ fn eval_oscilloscope(uv_aspect: vec2<f32>, time: f32, scroll_vel: f32, node_id: 
     return vec4<f32>(rgb, 0.92);
 }
 
-fn eval_moire_reticle(uv_aspect: vec2<f32>, z_pos: f32, time: f32, node_id: u32, accent: vec3<f32>) -> vec4<f32> {
+fn eval_moire_reticle(uv_aspect: vec2<f32>, z_pos: f32, time: f32, node_id: u32, accent: vec3<f32>, theme_invert: f32) -> vec4<f32> {
     let z_phase = z_pos * 0.0045 + f32(node_id) * 0.6;
     let c1 = vec2<f32>(0.0, 0.0);
     let c2 = vec2<f32>(sin(z_phase) * 0.14, cos(z_phase * 0.73) * 0.14);
 
     let r1 = length(uv_aspect - c1);
+    if (r1 > 0.98) {
+        return vec4<f32>(0.0, 0.0, 0.0, 0.0);
+    }
+    let radial_feather = smoothstep(0.98, 0.72, r1);
     let r2 = length(uv_aspect - c2);
     let ang = select(0.0, atan2(uv_aspect.y, uv_aspect.x), r1 > 0.0001);
 
@@ -354,14 +350,23 @@ fn eval_moire_reticle(uv_aspect: vec2<f32>, z_pos: f32, time: f32, node_id: u32,
     let moire = rings1 * rings2;
 
     let reticle_ring = exp(-abs(r1 - 0.76) * 26.0) + exp(-abs(r1 - 0.42) * 32.0);
-    let mask = 1.0 - smoothstep(0.84, 0.96, r1);
+    let ring_intensity = clamp(moire * 0.78 + reticle_ring * 0.85, 0.0, 1.0);
+
+    if (theme_invert < 0.5) {
+        let ink = vec3<f32>(0.067, 0.067, 0.067);
+        let cobalt = vec3<f32>(0.0, 0.267, 0.80);
+        let orange = vec3<f32>(0.839, 0.184, 0.0);
+        let base_col = mix(ink, cobalt, clamp(radial * 0.65, 0.0, 0.75));
+        let col = mix(base_col, orange, clamp(reticle_ring * 0.75, 0.0, 0.85));
+        return vec4<f32>(col, ring_intensity * radial_feather * 0.55);
+    }
 
     let bg = vec3<f32>(0.02, 0.03, 0.06);
     let primary = mix(accent, vec3<f32>(0.42, 0.88, 1.0), 0.5);
     let secondary = vec3<f32>(0.96, 0.68, 0.32);
     let pattern = mix(primary, secondary, radial * 0.35) * (moire * 0.85 + reticle_ring * 0.75);
-    let rgb = bg + pattern * mask;
-    return vec4<f32>(rgb, 0.92);
+    let rgb = bg + pattern * radial_feather;
+    return vec4<f32>(rgb, radial_feather * 0.88);
 }
 
 fn draw_catoptric_grid_emblem(uv: vec2<f32>, accent: vec3<f32>) -> vec3<f32> {
@@ -1358,106 +1363,37 @@ fn grade_paper_print_plate(rgb: vec3<f32>) -> vec3<f32> {
     return mix(ground, line_col, ink_t);
 }
 
-@fragment
-fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
-    let theme_invert = fx.instrument_params.x;
-    let effective_radius = select(in.corner_radius, 0.0, theme_invert < 0.5);
-    let d = sd_rounded_box(in.local_pos, in.half_size, effective_radius);
-    let aa = max(fwidth(d), 0.75);
-    let uv_norm = in.local_pos / max(in.half_size, vec2<f32>(0.001, 0.001));
-    let min_half = max(min(in.half_size.x, in.half_size.y), 0.001);
-    let uv_aspect = in.local_pos / min_half;
-    let duv_dx = dpdx(uv_aspect);
-    let duv_dy = dpdy(uv_aspect);
-    let outer_mask = 1.0 - smoothstep(-aa, aa * 0.25, d);
+fn shade_standard_darkroom(rgb: vec3<f32>) -> vec3<f32> {
+    let luma = dot(rgb, vec3<f32>(0.299, 0.587, 0.114));
+    let max_c = max(rgb.r, max(rgb.g, rgb.b));
+    let min_c = min(rgb.r, min(rgb.g, rgb.b));
+    let chroma = max_c - min_c;
+    let is_dark = (1.0 - smoothstep(0.28, 0.42, luma)) * (1.0 - smoothstep(0.25, 0.45, chroma));
+    let is_light_paper = smoothstep(0.72, 0.86, luma) * (1.0 - smoothstep(0.08, 0.22, chroma));
+    let slate_t = clamp(luma / 0.35, 0.0, 1.0);
+    let darkroom_slate = mix(vec3<f32>(0.11, 0.15, 0.21), vec3<f32>(0.24, 0.31, 0.40), slate_t);
+    var out_rgb = mix(rgb, darkroom_slate, is_dark);
+    out_rgb = mix(out_rgb, vec3<f32>(0.09, 0.12, 0.17), is_light_paper);
+    // Shift deep Paper cobalt (#0044CC) to calibrated darkroom cobalt (#3B82F6)
+    let is_cobalt = smoothstep(0.45, 0.75, out_rgb.b - out_rgb.r) * (1.0 - smoothstep(0.10, 0.25, out_rgb.r));
+    return mix(out_rgb, vec3<f32>(0.231, 0.510, 0.965), is_cobalt);
+}
 
-    if (outer_mask < 0.02 || (in.flags & NODE_FLAG_PORTAL) != 0u) {
-        discard;
-    }
-
-    let kind = (in.flags >> 4u) & 0xFu;
-    let is_hovered = (in.flags & NODE_FLAG_HOVERED) != 0u;
-    let is_selected = (in.flags & NODE_FLAG_SELECTED) != 0u;
-    let energy = clamp(fx.fx_flags.z, 0.18, 1.0);
-    let isolation = clamp(fx.inspect_params.w, 0.0, 1.0);
-    let lift = max(
-        mix(0.45, 1.0, smoothstep(0.18, 0.85, energy)),
-        select(0.0, 1.0, is_hovered || is_selected || isolation > 0.1),
-    );
-
-    var base_rgb = in.color.rgb;
-    var base_alpha = in.color.a;
-
-    if (kind == NODE_KIND_STANDARD && theme_invert > 0.5) {
-        let luma = dot(base_rgb, vec3<f32>(0.299, 0.587, 0.114));
-        let max_c = max(base_rgb.r, max(base_rgb.g, base_rgb.b));
-        let min_c = min(base_rgb.r, min(base_rgb.g, base_rgb.b));
-        let chroma = max_c - min_c;
-        let is_dark = (1.0 - smoothstep(0.28, 0.42, luma)) * (1.0 - smoothstep(0.25, 0.45, chroma));
-        let is_light_paper = smoothstep(0.72, 0.86, luma) * (1.0 - smoothstep(0.08, 0.22, chroma));
-        let slate_t = clamp(luma / 0.35, 0.0, 1.0);
-        let darkroom_slate = mix(vec3<f32>(0.11, 0.15, 0.21), vec3<f32>(0.24, 0.31, 0.40), slate_t);
-        base_rgb = mix(base_rgb, darkroom_slate, is_dark);
-        base_rgb = mix(base_rgb, vec3<f32>(0.09, 0.12, 0.17), is_light_paper);
-        // Shift deep Paper cobalt (#0044CC) to calibrated darkroom cobalt (#3B82F6)
-        let is_cobalt = smoothstep(0.45, 0.75, base_rgb.b - base_rgb.r) * (1.0 - smoothstep(0.10, 0.25, base_rgb.r));
-        base_rgb = mix(base_rgb, vec3<f32>(0.231, 0.510, 0.965), is_cobalt);
-    }
-
-    if (kind == NODE_KIND_CA_RULE110) {
-        let res = eval_ca_rule110(uv_norm * 0.5 + 0.5, camera.planes_vel_time.w, in.node_id, in.color.rgb);
-        base_rgb = res.rgb;
-        base_alpha = res.a;
-    } else if (kind == NODE_KIND_SDF_PORTAL) {
-        let res = eval_sdf_portal(uv_aspect, in.parallax, camera.planes_vel_time.w, in.node_id, in.color.rgb, lift);
-        base_rgb = res.rgb;
-        base_alpha = res.a;
-    } else if (kind == NODE_KIND_OSCILLOSCOPE) {
-        let res = eval_oscilloscope(uv_aspect, camera.planes_vel_time.w, camera.planes_vel_time.z, in.node_id, in.color.rgb);
-        base_rgb = res.rgb;
-        base_alpha = res.a;
-    } else if (kind == NODE_KIND_MOIRE_RETICLE) {
-        let res = eval_moire_reticle(uv_aspect, camera.camera_pos.z, camera.planes_vel_time.w, in.node_id, in.color.rgb);
-        base_rgb = res.rgb;
-        base_alpha = res.a;
-    } else if (kind == NODE_KIND_CATOPTRIC_CYLINDER) {
-        let res = eval_catoptric_cylinder(uv_aspect, in.parallax, in.color.rgb);
-        base_rgb = res.rgb;
-        base_alpha = res.a;
-    } else if (kind == NODE_KIND_CATOPTRIC_CONE) {
-        let res = eval_catoptric_cone(uv_aspect, in.parallax, in.color.rgb);
-        base_rgb = res.rgb;
-        base_alpha = res.a;
-    } else if (kind == NODE_KIND_HYPER_SLICE_4D) {
-        let res = eval_hyper_slice_4d(uv_norm, uv_aspect, in.parallax, camera.camera_pos.z, camera.planes_vel_time.w, in.node_id, in.color.rgb);
-        base_rgb = res.rgb;
-        base_alpha = res.a;
-    } else if (kind == NODE_KIND_HOPF_MANIFOLD) {
-        let res = eval_hopf_manifold(uv_aspect, in.parallax, camera.camera_pos.z, camera.planes_vel_time.w, in.node_id, in.color.rgb);
-        base_rgb = res.rgb;
-        base_alpha = res.a;
-    } else if (kind == NODE_KIND_DROSTE_CONFORMAL) {
-        let res = eval_droste_conformal(uv_aspect, camera.camera_pos.z, camera.planes_vel_time.w, in.color.rgb);
-        base_rgb = res.rgb;
-        base_alpha = res.a;
-    } else if (kind == NODE_KIND_LOOP_BLINN_BEZIER) {
-        let res = eval_loop_blinn_bezier(uv_aspect, duv_dx, duv_dy, camera.planes_vel_time.z, camera.planes_vel_time.w, in.color.rgb);
-        base_rgb = res.rgb;
-        base_alpha = res.a;
-    } else if (kind == NODE_KIND_LOOKING_GLASS) {
-        let res = eval_looking_glass(uv_aspect, in.world_z_rel, camera.camera_pos.z, camera.planes_vel_time.w, in.color.rgb, lift);
-        base_rgb = res.rgb;
-        base_alpha = res.a;
-    } else if (kind == NODE_KIND_FLUID_RAYTRACE) {
-        let res = eval_fluid_raytrace(uv_aspect, in.parallax, camera.planes_vel_time.w, in.color.rgb, theme_invert, lift);
-        base_rgb = res.rgb;
-        base_alpha = res.a;
-    }
-
-    // Cohesive architectural print plates in Paper mode (warm charcoal ground + #F2EFE9/#D62F00/#0044CC)
-    if (theme_invert < 0.5 && kind != NODE_KIND_STANDARD && kind != NODE_KIND_SDF_PORTAL && kind != NODE_KIND_FLUID_RAYTRACE) {
-        base_rgb = grade_paper_print_plate(base_rgb);
-    }
+fn shade_node_finish(
+    in: VsOut,
+    d: f32,
+    aa: f32,
+    outer_mask: f32,
+    theme_invert: f32,
+    kind: u32,
+    is_hovered: bool,
+    is_selected: bool,
+    isolation: f32,
+    init_rgb: vec3<f32>,
+    init_alpha: f32,
+) -> vec4<f32> {
+    var base_rgb = init_rgb;
+    var base_alpha = init_alpha;
 
     // Z-space LiDAR shockwave pulse rim flash
     let pulse_origin = fx.pulse_params.x;
@@ -1479,7 +1415,10 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
 
     var shaded_rgb = base_rgb;
     var shaded_alpha = base_alpha;
-    let is_paper_plate = theme_invert < 0.5 && kind != NODE_KIND_STANDARD && kind != NODE_KIND_SDF_PORTAL;
+    let is_paper_plate = theme_invert < 0.5
+        && kind != NODE_KIND_STANDARD
+        && kind != NODE_KIND_SDF_PORTAL
+        && kind != NODE_KIND_MOIRE_RETICLE;
     let effective_bw = select(in.border_width, max(in.border_width, 2.0), is_paper_plate);
 
     if (effective_bw > 0.0) {
@@ -1532,10 +1471,9 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         shaded_alpha = shaded_alpha * mix(1.0, 0.16, z_sep);
     }
 
-    // Screen-space Bayer 8x8 + IGN stipple dither dissolve
-    let near_p = camera.planes_vel_time.x;
+    // Screen-space Bayer 8x8 + IGN stipple dither dissolve + smooth near-eye fade-out
     let far_p = camera.planes_vel_time.y;
-    let near_fade = smoothstep(near_p, near_p + max(near_p * 2.0, 40.0), in.view_dist);
+    let near_fade = smoothstep(130.0, 340.0, in.view_dist);
     let far_vis = 1.0 - smoothstep(far_p * 0.72, far_p, in.view_dist);
     let depth_vis = near_fade * far_vis;
     let p_bayer = vec2<u32>(floor(in.clip_pos.xy)) & vec2<u32>(7u, 7u);
@@ -1551,11 +1489,140 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     }
 
     let final_rgb = shaded_rgb;
-    let final_alpha = shaded_alpha * outer_mask;
+    let final_alpha = shaded_alpha * outer_mask * near_fade;
 
     if (final_alpha < 0.005) {
         discard;
     }
 
     return vec4<f32>(final_rgb, final_alpha);
+}
+
+@fragment
+fn fs_opaque(in: VsOut) -> @location(0) vec4<f32> {
+    let theme_invert = fx.instrument_params.x;
+    let effective_radius = select(in.corner_radius, 0.0, theme_invert < 0.5);
+    let d = sd_rounded_box(in.local_pos, in.half_size, effective_radius);
+    let aa = max(fwidth(d), 0.75);
+    let uv_norm = in.local_pos / max(in.half_size, vec2<f32>(0.001, 0.001));
+    let min_half = max(min(in.half_size.x, in.half_size.y), 0.001);
+    let uv_aspect = in.local_pos / min_half;
+    let duv_dx = dpdx(uv_aspect);
+    let duv_dy = dpdy(uv_aspect);
+    let outer_mask = 1.0 - smoothstep(-aa, aa * 0.25, d);
+    let kind = (in.flags >> 4u) & 0xFu;
+    let is_translucent = (in.color.a < 0.85)
+        || (kind == NODE_KIND_SDF_PORTAL)
+        || (kind == NODE_KIND_MOIRE_RETICLE);
+
+    if (outer_mask < 0.02 || (in.flags & NODE_FLAG_PORTAL) != 0u || is_translucent) {
+        discard;
+    }
+
+    let is_hovered = (in.flags & NODE_FLAG_HOVERED) != 0u;
+    let is_selected = (in.flags & NODE_FLAG_SELECTED) != 0u;
+    let energy = clamp(fx.fx_flags.z, 0.18, 1.0);
+    let isolation = clamp(fx.inspect_params.w, 0.0, 1.0);
+    let lift = max(
+        mix(0.45, 1.0, smoothstep(0.18, 0.85, energy)),
+        select(0.0, 1.0, is_hovered || is_selected || isolation > 0.1),
+    );
+
+    var base_rgb = in.color.rgb;
+    var base_alpha = in.color.a;
+
+    if (kind == NODE_KIND_STANDARD && theme_invert > 0.5) {
+        base_rgb = shade_standard_darkroom(base_rgb);
+    } else if (kind == NODE_KIND_CA_RULE110) {
+        let res = eval_ca_rule110(uv_norm * 0.5 + 0.5, camera.planes_vel_time.w, in.node_id, in.color.rgb);
+        base_rgb = res.rgb;
+        base_alpha = res.a;
+    } else if (kind == NODE_KIND_OSCILLOSCOPE) {
+        let res = eval_oscilloscope(uv_aspect, camera.planes_vel_time.w, camera.planes_vel_time.z, in.node_id, in.color.rgb);
+        base_rgb = res.rgb;
+        base_alpha = res.a;
+    } else if (kind == NODE_KIND_CATOPTRIC_CYLINDER) {
+        let res = eval_catoptric_cylinder(uv_aspect, in.parallax, in.color.rgb);
+        base_rgb = res.rgb;
+        base_alpha = res.a;
+    } else if (kind == NODE_KIND_CATOPTRIC_CONE) {
+        let res = eval_catoptric_cone(uv_aspect, in.parallax, in.color.rgb);
+        base_rgb = res.rgb;
+        base_alpha = res.a;
+    } else if (kind == NODE_KIND_HYPER_SLICE_4D) {
+        let res = eval_hyper_slice_4d(uv_norm, uv_aspect, in.parallax, camera.camera_pos.z, camera.planes_vel_time.w, in.node_id, in.color.rgb);
+        base_rgb = res.rgb;
+        base_alpha = res.a;
+    } else if (kind == NODE_KIND_HOPF_MANIFOLD) {
+        let res = eval_hopf_manifold(uv_aspect, in.parallax, camera.camera_pos.z, camera.planes_vel_time.w, in.node_id, in.color.rgb);
+        base_rgb = res.rgb;
+        base_alpha = res.a;
+    } else if (kind == NODE_KIND_DROSTE_CONFORMAL) {
+        let res = eval_droste_conformal(uv_aspect, camera.camera_pos.z, camera.planes_vel_time.w, in.color.rgb);
+        base_rgb = res.rgb;
+        base_alpha = res.a;
+    } else if (kind == NODE_KIND_LOOP_BLINN_BEZIER) {
+        let res = eval_loop_blinn_bezier(uv_aspect, duv_dx, duv_dy, camera.planes_vel_time.z, camera.planes_vel_time.w, in.color.rgb);
+        base_rgb = res.rgb;
+        base_alpha = res.a;
+    } else if (kind == NODE_KIND_LOOKING_GLASS) {
+        let res = eval_looking_glass(uv_aspect, in.world_z_rel, camera.camera_pos.z, camera.planes_vel_time.w, in.color.rgb, lift);
+        base_rgb = res.rgb;
+        base_alpha = res.a;
+    } else if (kind == NODE_KIND_FLUID_RAYTRACE) {
+        let res = eval_fluid_raytrace(uv_aspect, in.parallax, camera.planes_vel_time.w, in.color.rgb, theme_invert, lift);
+        base_rgb = res.rgb;
+        base_alpha = res.a;
+    }
+
+    if (theme_invert < 0.5 && kind != NODE_KIND_STANDARD && kind != NODE_KIND_FLUID_RAYTRACE) {
+        base_rgb = grade_paper_print_plate(base_rgb);
+    }
+
+    return shade_node_finish(in, d, aa, outer_mask, theme_invert, kind, is_hovered, is_selected, isolation, base_rgb, base_alpha);
+}
+
+@fragment
+fn fs_translucent(in: VsOut) -> @location(0) vec4<f32> {
+    let theme_invert = fx.instrument_params.x;
+    let effective_radius = select(in.corner_radius, 0.0, theme_invert < 0.5);
+    let d = sd_rounded_box(in.local_pos, in.half_size, effective_radius);
+    let aa = max(fwidth(d), 0.75);
+    let min_half = max(min(in.half_size.x, in.half_size.y), 0.001);
+    let uv_aspect = in.local_pos / min_half;
+    let outer_mask = 1.0 - smoothstep(-aa, aa * 0.25, d);
+    let kind = (in.flags >> 4u) & 0xFu;
+    let is_translucent = (in.color.a < 0.85)
+        || (kind == NODE_KIND_SDF_PORTAL)
+        || (kind == NODE_KIND_MOIRE_RETICLE);
+
+    if (outer_mask < 0.02 || (in.flags & NODE_FLAG_PORTAL) != 0u || !is_translucent) {
+        discard;
+    }
+
+    let is_hovered = (in.flags & NODE_FLAG_HOVERED) != 0u;
+    let is_selected = (in.flags & NODE_FLAG_SELECTED) != 0u;
+    let energy = clamp(fx.fx_flags.z, 0.18, 1.0);
+    let isolation = clamp(fx.inspect_params.w, 0.0, 1.0);
+    let lift = max(
+        mix(0.45, 1.0, smoothstep(0.18, 0.85, energy)),
+        select(0.0, 1.0, is_hovered || is_selected || isolation > 0.1),
+    );
+
+    var base_rgb = in.color.rgb;
+    var base_alpha = in.color.a;
+
+    if (kind == NODE_KIND_SDF_PORTAL) {
+        let res = eval_sdf_portal(uv_aspect, in.parallax, camera.planes_vel_time.w, in.node_id, in.color.rgb, lift);
+        base_rgb = res.rgb;
+        base_alpha = res.a;
+    } else if (kind == NODE_KIND_MOIRE_RETICLE) {
+        let res = eval_moire_reticle(uv_aspect, camera.camera_pos.z, camera.planes_vel_time.w, in.node_id, in.color.rgb, theme_invert);
+        base_rgb = res.rgb;
+        base_alpha = res.a;
+    } else if (theme_invert > 0.5) {
+        base_rgb = shade_standard_darkroom(base_rgb);
+    }
+
+    return shade_node_finish(in, d, aa, outer_mask, theme_invert, kind, is_hovered, is_selected, isolation, base_rgb, base_alpha);
 }

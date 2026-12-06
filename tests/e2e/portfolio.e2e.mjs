@@ -584,12 +584,17 @@ async function main() {
     }
     console.log(`[e2e] Keyboard W/S stepping verified: after W=${postW.cameraZ}, after S=${postS.cameraZ}`);
 
-    // Detail overlay open & close via Escape and [data-overlay-close]
+    // Detail overlay open & close via Escape and [data-overlay-close], plus Inspector drawer mutual exclusion
     await page.keyboard.press('3');
     await waitForCameraConverge(page, -4200, 30, 8000);
 
+    // Open Inspector drawer first, then open detail overlay -> drawer must auto-close
+    await drawerToggle.click();
+    await drawerPanel.waitFor({ state: 'visible', timeout: 3000 });
+
     await page.locator('[data-a11y-project]').first().evaluate((el) => el.click());
     await page.locator('.detail-card').waitFor({ state: 'visible', timeout: 5000 });
+    await drawerPanel.waitFor({ state: 'hidden', timeout: 3000 });
     const overlayContent = await page.evaluate(() => {
       const card = document.querySelector('.detail-card');
       const title = card?.querySelector('.detail-title')?.textContent?.trim() ?? '';
@@ -597,11 +602,21 @@ async function main() {
       const code = card?.querySelector('.detail-code')?.textContent?.trim() ?? '';
       return { title, metricCount, hasCode: code.length > 0 };
     });
-    console.log('[e2e] Detail overlay opened:', JSON.stringify(overlayContent));
+    console.log('[e2e] Detail overlay opened (drawer auto-closed):', JSON.stringify(overlayContent));
     if (!overlayContent.title || overlayContent.metricCount < 1 || !overlayContent.hasCode) {
       throw new Error(`Detail overlay missing expected title/metrics/code: ${JSON.stringify(overlayContent)}`);
     }
 
+    // Opening Inspector drawer while detail overlay is open must close the detail overlay
+    await drawerToggle.click();
+    await drawerPanel.waitFor({ state: 'visible', timeout: 3000 });
+    await page.locator('.detail-card').waitFor({ state: 'detached', timeout: 3000 });
+    await drawerToggle.click();
+    await drawerPanel.waitFor({ state: 'hidden', timeout: 3000 });
+    console.log('[e2e] Inspector drawer / side-inspector mutual exclusion verified');
+
+    await page.locator('[data-a11y-project]').first().evaluate((el) => el.click());
+    await page.locator('.detail-card').waitFor({ state: 'visible', timeout: 5000 });
     await page.keyboard.press('Escape');
     await page.locator('.detail-card').waitFor({ state: 'detached', timeout: 3000 });
     console.log('[e2e] Detail overlay closed via Escape');
@@ -801,6 +816,19 @@ async function main() {
     const mobileShot = path.join(SCREENSHOT_DIR, 'mobile-terminal.png');
     await mobilePage.screenshot({ path: mobileShot });
     console.log(`[e2e] Captured ${mobileShot}`);
+
+    // Tablet 768px touch target height check (>= 40px)
+    await mobilePage.setViewportSize({ width: 768, height: 1024 });
+    await mobilePage.waitForTimeout(150);
+    const tabletTargets = await mobilePage.evaluate(() => {
+      const inspector = document.querySelector('[data-hud-drawer-toggle]')?.getBoundingClientRect().height ?? 0;
+      const waypoint = document.querySelector('.waypoint-btn')?.getBoundingClientRect().height ?? 0;
+      return { inspector, waypoint };
+    });
+    console.log('[e2e] Tablet 768px touch target heights:', JSON.stringify(tabletTargets));
+    if (tabletTargets.inspector < 40 || tabletTargets.waypoint < 40) {
+      throw new Error(`Expected >= 40px touch targets at 768px tablet width, got ${JSON.stringify(tabletTargets)}`);
+    }
 
     await mobileContext.close();
 

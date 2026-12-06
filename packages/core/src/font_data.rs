@@ -192,15 +192,27 @@ pub const BITPACK_FONT_64: [u32; 64] = [
     pack_5x6([0b00100, 0b00100, 0b00100, 0b00100, 0b00100, 0b00100]),
 ];
 
-/// Map an ASCII character to its `BITPACK_FONT_64` `char_index` (`0..=63`).
+/// Normalize common Unicode typography punctuation to supported glyph equivalents
+/// so dashes, curly quotes, and middle dots never fall back to `?` or `[]`.
+#[inline]
+pub fn normalize_glyph_char(ch: char) -> char {
+    match ch {
+        '\u{2013}' | '\u{2014}' | '\u{2212}' => '-',
+        '\u{2018}' | '\u{2019}' | '\u{201C}' | '\u{201D}' => '\'',
+        '\u{2022}' => '\u{00B7}',
+        _ => ch,
+    }
+}
+
+/// Map an ASCII or normalized Unicode character to its `BITPACK_FONT_64` `char_index` (`0..=63`).
 #[inline]
 pub fn ascii_to_char_index(ch: char) -> u32 {
-    match ch {
+    match normalize_glyph_char(ch) {
         ' ' | '\t' | '\n' | '\r' => 0,
-        'A'..='Z' => 1 + (ch as u32 - 'A' as u32),
-        'a'..='z' => 1 + (ch as u32 - 'a' as u32),
-        '0'..='9' => 27 + (ch as u32 - '0' as u32),
-        '.' => 37,
+        'A'..='Z' => 1 + (normalize_glyph_char(ch) as u32 - 'A' as u32),
+        'a'..='z' => 1 + (normalize_glyph_char(ch) as u32 - 'a' as u32),
+        '0'..='9' => 27 + (normalize_glyph_char(ch) as u32 - '0' as u32),
+        '.' | '\u{00B7}' => 37,
         ',' => 38,
         ':' => 39,
         ';' => 40,
@@ -225,7 +237,7 @@ pub fn ascii_to_char_index(ch: char) -> u32 {
         '>' => 59,
         '%' => 60,
         '&' => 61,
-        '\'' => 62,
+        '\'' | '"' => 62,
         '|' => 63,
         _ => 51, // '?' fallback for unsupported characters
     }
@@ -254,7 +266,7 @@ struct VectorGlyph {
 
 /// Lookup procedural Hershey-inspired vector glyph in `[0..0.75] x [0..1]` space (Y-up).
 fn vector_glyph(ch: char) -> VectorGlyph {
-    match ch {
+    match normalize_glyph_char(ch) {
         ' ' | '\t' | '\n' | '\r' => VectorGlyph {
             polylines: &[],
             advance: 0.50,
@@ -1114,6 +1126,23 @@ fn vector_glyph(ch: char) -> VectorGlyph {
             polylines: &[&[(0.22, 1.0), (0.22, 0.74), (0.14, 0.64)]],
             advance: 0.42,
         },
+        '"' => VectorGlyph {
+            polylines: &[
+                &[(0.16, 1.0), (0.16, 0.74)],
+                &[(0.34, 1.0), (0.34, 0.74)],
+            ],
+            advance: 0.52,
+        },
+        '\u{00B7}' => VectorGlyph {
+            polylines: &[&[
+                (0.22, 0.50),
+                (0.30, 0.58),
+                (0.38, 0.50),
+                (0.30, 0.42),
+                (0.22, 0.50),
+            ]],
+            advance: 0.58,
+        },
         _ => VectorGlyph {
             // '?' fallback box-slash
             polylines: &[
@@ -1420,5 +1449,35 @@ mod tests {
                 assert!(s.dz_offset >= -220.0 && s.dz_offset <= 200.0);
             }
         }
+    }
+
+    #[test]
+    fn unicode_punctuation_normalizes_without_fallback_question_or_box() {
+        let samples = [
+            "EXPERIENCE STRATA // GOOGLE \u{00B7} WHARTON \u{00B7} PENN",
+            "Apr 2024 \u{2013} Present",
+            "UPENN CS \u{2019}25",
+            "\u{201C}Quote \u{2014} Bullet \u{2022} Minus \u{2212}\u{201D}",
+        ];
+        let fallback_box = vector_glyph('\u{2603}').polylines;
+        for text in samples {
+            for ch in text.chars() {
+                assert_ne!(
+                    ascii_to_char_index(ch),
+                    51,
+                    "unexpected '?' bitpack fallback for '{ch}' in '{text}'"
+                );
+                if !ch.is_whitespace() {
+                    let g = vector_glyph(ch);
+                    assert!(
+                        !std::ptr::eq(g.polylines.as_ptr(), fallback_box.as_ptr()),
+                        "unexpected '[]' vector fallback for '{ch}' in '{text}'"
+                    );
+                }
+            }
+        }
+        assert_eq!(ascii_to_char_index('\u{00B7}'), 37);
+        assert_eq!(ascii_to_char_index('\u{2013}'), 41);
+        assert_eq!(ascii_to_char_index('\u{2019}'), 62);
     }
 }

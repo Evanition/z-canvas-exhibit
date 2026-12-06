@@ -60,6 +60,7 @@ export interface ProjectTierSpec {
   id: string;
   name: string;
   subtitle: string;
+  y: number;
   z: number;
   width: number;
   height: number;
@@ -218,7 +219,7 @@ export const EXPERIENCES: readonly ExperienceItemSpec[] = [
     x: -112,
     y: 58,
     z: -1850,
-    width: 132,
+    width: 146,
     height: 58,
     sides: 10,
     ringRadius: 148,
@@ -243,7 +244,7 @@ export const EXPERIENCES: readonly ExperienceItemSpec[] = [
     x: 145,
     y: 75,
     z: -1980,
-    width: 170,
+    width: 188,
     height: 74,
     sides: 8,
     ringRadius: 134,
@@ -268,8 +269,8 @@ export const EXPERIENCES: readonly ExperienceItemSpec[] = [
     x: -176,
     y: -88,
     z: -2110,
-    width: 204,
-    height: 88,
+    width: 230,
+    height: 90,
     sides: 10,
     ringRadius: 120,
     color: [0.275, 0.271, 0.259, 0.95],
@@ -293,8 +294,8 @@ export const EXPERIENCES: readonly ExperienceItemSpec[] = [
     x: 208,
     y: -104,
     z: -2240,
-    width: 240,
-    height: 104,
+    width: 272,
+    height: 106,
     sides: 8,
     ringRadius: 106,
     color: [0.839, 0.184, 0.0, 0.96],
@@ -314,9 +315,10 @@ export const PROJECT_TIERS: readonly ProjectTierSpec[] = [
     id: 'tier-ml-ai',
     name: 'TIER 01 // ML & AI SYSTEMS',
     subtitle: 'Foundational Multimodal Control & Transformer Actor-Critic RL',
+    y: 24,
     z: -4000,
-    width: 350,
-    height: 192,
+    width: 360,
+    height: 176,
     fillColor: [0.0, 0.267, 0.8, 0.09],
     projects: [
       {
@@ -328,9 +330,9 @@ export const PROJECT_TIERS: readonly ProjectTierSpec[] = [
         category: 'ML & AI',
         kicker: 'CHAMBER 03 // TIER 01 // ML & AI',
         x: -108,
-        y: 40,
+        y: 34,
         z: -4000,
-        width: 126,
+        width: 136,
         height: 54,
         color: [0.839, 0.184, 0.0, 0.96],
         summary:
@@ -360,9 +362,9 @@ dispatchFlightManeuver(intent.primitive, targetBox);`,
         category: 'ML & AI',
         kicker: 'CHAMBER 03 // TIER 01 // ML & AI',
         x: 108,
-        y: 40,
+        y: 34,
         z: -4000,
-        width: 126,
+        width: 136,
         height: 54,
         color: [0.0, 0.267, 0.8, 0.96],
         summary:
@@ -389,9 +391,10 @@ advantage = returns - value_est.detach()`,
     id: 'tier-systems-cloud',
     name: 'TIER 02 // SYSTEMS & CLOUD',
     subtitle: 'Preemptive UNIX Kernel in C & Distributed Social Architecture',
+    y: -6,
     z: -4350,
     width: 495,
-    height: 274,
+    height: 256,
     fillColor: [0.067, 0.067, 0.067, 0.09],
     projects: [
       {
@@ -403,9 +406,9 @@ advantage = returns - value_est.detach()`,
         category: 'Systems',
         kicker: 'CHAMBER 03 // TIER 02 // SYSTEMS',
         x: -165,
-        y: -6,
+        y: -10,
         z: -4350,
-        width: 164,
+        width: 168,
         height: 72,
         color: [0.067, 0.067, 0.067, 0.96],
         summary:
@@ -437,9 +440,9 @@ void k_schedule_tick(pcb_t *current) {
         category: 'Full-Stack & Data',
         kicker: 'CHAMBER 03 // TIER 02 // FULL-STACK & CLOUD',
         x: 165,
-        y: -6,
+        y: -10,
         z: -4350,
-        width: 164,
+        width: 168,
         height: 72,
         color: [0.275, 0.271, 0.259, 0.96],
         summary:
@@ -465,6 +468,7 @@ await dynamo.query({ TableName: 'SocialFeed', KeyConditionExpression: 'pk = :u' 
     id: 'tier-data-platforms',
     name: 'TIER 03 // DATA & PLATFORMS',
     subtitle: 'Live Sportsbook RNN Arbitrage & 1M+ Record Spatial Study',
+    y: -36,
     z: -4700,
     width: 640,
     height: 356,
@@ -479,9 +483,9 @@ await dynamo.query({ TableName: 'SocialFeed', KeyConditionExpression: 'pk = :u' 
         category: 'Full-Stack & Data',
         kicker: 'CHAMBER 03 // TIER 03 // DATA & ML',
         x: -210,
-        y: -116,
+        y: -110,
         z: -4700,
-        width: 210,
+        width: 224,
         height: 92,
         color: [0.839, 0.184, 0.0, 0.96],
         summary:
@@ -511,9 +515,9 @@ if implied_sum < 1.0:
         category: 'Full-Stack & Data',
         kicker: 'CHAMBER 03 // TIER 03 // BIG DATA STUDY',
         x: 210,
-        y: -116,
+        y: -110,
         z: -4700,
-        width: 210,
+        width: 224,
         height: 92,
         color: [0.0, 0.267, 0.8, 0.96],
         summary:
@@ -707,7 +711,7 @@ export const TERMINAL_ACTIONS: readonly TerminalActionSpec[] = [
     x: -105,
     y: 32,
     z: -8800,
-    width: 175,
+    width: 184,
     height: 58,
     color: [0.067, 0.067, 0.067, 0.96],
     href: PROFILE.github,
@@ -722,7 +726,7 @@ export const TERMINAL_ACTIONS: readonly TerminalActionSpec[] = [
     x: 105,
     y: 32,
     z: -8800,
-    width: 175,
+    width: 184,
     height: 58,
     color: [0.0, 0.267, 0.8, 0.96],
     href: PROFILE.linkedin,
@@ -738,7 +742,7 @@ UPenn:    ${PROFILE.emailPenn}`,
     x: -105,
     y: -48,
     z: -8800,
-    width: 175,
+    width: 184,
     height: 58,
     color: [0.275, 0.271, 0.259, 0.96],
     href: PROFILE.resumeUrl,
@@ -755,7 +759,7 @@ UPenn:    ${PROFILE.emailPenn}`,
     x: 105,
     y: -48,
     z: -8800,
-    width: 175,
+    width: 184,
     height: 58,
     color: [0.839, 0.184, 0.0, 0.98],
     summary:
@@ -881,8 +885,9 @@ export function estimateBitpackWidth(
   fontSize: number,
   letterSpacing = 0.05
 ): number {
-  const glyphAdvance = fontSize * (0.62 + letterSpacing);
-  return Math.max(glyphAdvance, text.length * glyphAdvance - fontSize * letterSpacing);
+  if (text.length === 0) return 0;
+  const step = (0.88 + letterSpacing) * fontSize;
+  return (text.length - 1) * step + 0.8333 * fontSize;
 }
 
 export function estimateAnamorphicWidth(

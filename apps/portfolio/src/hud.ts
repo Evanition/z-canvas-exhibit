@@ -11,6 +11,7 @@ export interface HoverTelemetry {
 export interface HudCallbacks {
   onSelectWaypoint: (z: number, id: ChamberId) => void;
   onScrubZ?: (z: number) => void;
+  onDrawerToggle?: (open: boolean) => void;
   onToggleScatter: (enabled: boolean) => void;
   onToggleVortex: (enabled: boolean) => void;
   onTriggerPulse: () => void;
@@ -273,15 +274,19 @@ export function createHud(
     container.querySelectorAll<HTMLButtonElement>('[data-waypoint]')
   );
 
-  const setDrawerOpen = (open: boolean): void => {
+  const setDrawerOpen = (open: boolean, notify = false): void => {
+    const changed = drawerOpen !== open;
     drawerOpen = open;
     drawerEl.hidden = !open;
     drawerToggleBtn.setAttribute('aria-expanded', String(open));
     drawerToggleBtn.classList.toggle('is-active', open);
+    if (notify && changed) {
+      callbacks.onDrawerToggle?.(open);
+    }
   };
 
   const toggleDrawer = (): boolean => {
-    setDrawerOpen(!drawerOpen);
+    setDrawerOpen(!drawerOpen, true);
     return drawerOpen;
   };
 

@@ -915,6 +915,21 @@ button:focus-visible {
   }
 }
 
+@media (max-width: 768px), (pointer: coarse) {
+  .hud-inspector-toggle,
+  .hud-toggle-btn,
+  .waypoint-btn,
+  .detail-close-btn,
+  .detail-orbit-reset-btn {
+    min-height: 40px;
+  }
+
+  .hud-waypoints {
+    height: auto;
+    min-height: 46px;
+  }
+}
+
 @media (max-width: 640px) {
   .hud-layer {
     padding: 8px 26px 8px 8px;

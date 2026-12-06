@@ -6,7 +6,8 @@ use wgpu::util::DeviceExt;
 
 use crate::types::{
     BitpackGlyphGpu, CameraUniform, DrawIndirectArgs, FxUniform, NodeGpu, RenderFrameStats,
-    StrokeGpu, NODE_FLAG_PORTAL, NODE_KIND_FLUID_RAYTRACE, NODE_KIND_MASK, NODE_KIND_SHIFT,
+    StrokeGpu, NODE_FLAG_PORTAL, NODE_KIND_FLUID_RAYTRACE, NODE_KIND_MASK,
+    NODE_KIND_MOIRE_RETICLE, NODE_KIND_SDF_PORTAL, NODE_KIND_SHIFT,
 };
 
 const CULL_WORKGROUP_SIZE: u32 = 64;
@@ -80,20 +81,23 @@ pub struct Renderer {
     fluid_ping: usize,
     has_fluid_nodes: bool,
 
-    // Node render pipeline & buffers
-    node_pipeline: wgpu::RenderPipeline,
+    // Node render pipelines & buffers (opaque depth-writing + translucent non-writing)
+    opaque_node_pipeline: wgpu::RenderPipeline,
+    translucent_node_pipeline: wgpu::RenderPipeline,
     node_bind_group_layout: wgpu::BindGroupLayout,
     node_bind_groups: [wgpu::BindGroup; 2],
     node_buffer: wgpu::Buffer,
     node_capacity: usize,
     node_count: u32,
     has_portal_nodes: bool,
+    has_translucent_nodes: bool,
     visible_indices_buffer: wgpu::Buffer,
     indirect_buffer: wgpu::Buffer,
 
     // Hardware stencil-buffer portal & diegetic instrument overlay pipelines
     portal_mask_pipeline: wgpu::RenderPipeline,
     portal_interior_pipeline: wgpu::RenderPipeline,
+    portal_border_pipeline: wgpu::RenderPipeline,
     instrument_pipeline: wgpu::RenderPipeline,
 
     // Stroke render pipeline & buffers
@@ -458,6 +462,7 @@ impl Renderer {
             "z-canvas-vortex-render-pipeline",
             &vortex_render_pl,
             &vortex_render_shader,
+            "fs_main",
             format,
             false,
             wgpu::DepthBiasState::default(),
@@ -556,11 +561,12 @@ impl Renderer {
                 ],
                 immediate_size: 0,
             });
-        let node_pipeline = create_alpha_render_pipeline(
+        let opaque_node_pipeline = create_alpha_render_pipeline(
             &device,
-            "z-canvas-node-pipeline",
+            "z-canvas-opaque-node-pipeline",
             &node_pipeline_layout,
             &node_shader,
+            "fs_opaque",
             format,
             true,
             wgpu::DepthBiasState {
@@ -568,6 +574,16 @@ impl Renderer {
                 slope_scale: -1.0,
                 clamp: 0.0,
             },
+        );
+        let translucent_node_pipeline = create_alpha_render_pipeline(
+            &device,
+            "z-canvas-translucent-node-pipeline",
+            &node_pipeline_layout,
+            &node_shader,
+            "fs_translucent",
+            format,
+            false,
+            wgpu::DepthBiasState::default(),
         );
 
         // Stroke Render Pipeline
@@ -601,6 +617,7 @@ impl Renderer {
             "z-canvas-stroke-pipeline",
             &stroke_pipeline_layout,
             &stroke_shader,
+            "fs_main",
             format,
             false,
             wgpu::DepthBiasState::default(),
@@ -637,6 +654,7 @@ impl Renderer {
             "z-canvas-glyph-pipeline",
             &glyph_pipeline_layout,
             &glyph_shader,
+            "fs_main",
             format,
             false,
             wgpu::DepthBiasState::default(),
@@ -661,6 +679,12 @@ impl Renderer {
         let portal_interior_pipeline = create_portal_interior_pipeline(
             &device,
             &camera_only_pl,
+            &portal_shader,
+            format,
+        );
+        let portal_border_pipeline = create_portal_border_pipeline(
+            &device,
+            &node_pipeline_layout,
             &portal_shader,
             format,
         );
@@ -744,17 +768,20 @@ impl Renderer {
             instrument_fluid_bgs,
             fluid_ping: 0,
             has_fluid_nodes: false,
-            node_pipeline,
+            opaque_node_pipeline,
+            translucent_node_pipeline,
             node_bind_group_layout,
             node_bind_groups,
             node_buffer,
             node_capacity: INITIAL_CAPACITY,
             node_count: 0,
             has_portal_nodes: false,
+            has_translucent_nodes: false,
             visible_indices_buffer,
             indirect_buffer,
             portal_mask_pipeline,
             portal_interior_pipeline,
+            portal_border_pipeline,
             instrument_pipeline,
             stroke_pipeline,
             stroke_bind_group_layout,
@@ -793,6 +820,14 @@ impl Renderer {
         self.has_portal_nodes = nodes
             .iter()
             .any(|n| (n.size_rot_flags[3].to_bits() & NODE_FLAG_PORTAL) != 0);
+        self.has_translucent_nodes = nodes.iter().any(|n| {
+            let flags = n.size_rot_flags[3].to_bits();
+            let kind = (flags & NODE_KIND_MASK) >> NODE_KIND_SHIFT;
+            (flags & NODE_FLAG_PORTAL) == 0
+                && (n.color[3] < 0.85
+                    || kind == NODE_KIND_SDF_PORTAL
+                    || kind == NODE_KIND_MOIRE_RETICLE)
+        });
         self.has_fluid_nodes = nodes.iter().any(|n| {
             ((n.size_rot_flags[3].to_bits() & NODE_KIND_MASK) >> NODE_KIND_SHIFT)
                 == NODE_KIND_FLUID_RAYTRACE
@@ -1017,11 +1052,19 @@ impl Renderer {
 
             if self.node_count > 0 {
                 let active_node_bg = &self.node_bind_groups[self.fluid_ping];
-                rpass.set_pipeline(&self.node_pipeline);
+                rpass.set_pipeline(&self.opaque_node_pipeline);
                 rpass.set_bind_group(0, &self.camera_bind_group, &[]);
                 rpass.set_bind_group(1, active_node_bg, &[]);
                 rpass.draw_indirect(&self.indirect_buffer, 0);
                 draw_calls += 1;
+
+                if self.has_translucent_nodes {
+                    rpass.set_pipeline(&self.translucent_node_pipeline);
+                    rpass.set_bind_group(0, &self.camera_bind_group, &[]);
+                    rpass.set_bind_group(1, active_node_bg, &[]);
+                    rpass.draw_indirect(&self.indirect_buffer, 0);
+                    draw_calls += 1;
+                }
 
                 if self.has_portal_nodes {
                     rpass.set_stencil_reference(1);
@@ -1034,6 +1077,12 @@ impl Renderer {
                     rpass.set_pipeline(&self.portal_interior_pipeline);
                     rpass.set_bind_group(0, &self.camera_bind_group, &[]);
                     rpass.draw(0..3, 0..1);
+                    draw_calls += 1;
+
+                    rpass.set_pipeline(&self.portal_border_pipeline);
+                    rpass.set_bind_group(0, &self.camera_bind_group, &[]);
+                    rpass.set_bind_group(1, active_node_bg, &[]);
+                    rpass.draw_indirect(&self.indirect_buffer, 0);
                     draw_calls += 1;
                 }
             }
@@ -1373,6 +1422,7 @@ fn create_alpha_render_pipeline(
     label: &str,
     layout: &wgpu::PipelineLayout,
     shader: &wgpu::ShaderModule,
+    fs_entry: &str,
     format: wgpu::TextureFormat,
     depth_write_enabled: bool,
     depth_bias: wgpu::DepthBiasState,
@@ -1388,7 +1438,7 @@ fn create_alpha_render_pipeline(
         },
         fragment: Some(wgpu::FragmentState {
             module: shader,
-            entry_point: Some("fs_main"),
+            entry_point: Some(fs_entry),
             targets: &[Some(wgpu::ColorTargetState {
                 format,
                 blend: Some(wgpu::BlendState::ALPHA_BLENDING),
@@ -1444,8 +1494,8 @@ fn create_portal_mask_pipeline(
             entry_point: Some("fs_mask"),
             targets: &[Some(wgpu::ColorTargetState {
                 format,
-                blend: Some(wgpu::BlendState::ALPHA_BLENDING),
-                write_mask: wgpu::ColorWrites::ALL,
+                blend: None,
+                write_mask: wgpu::ColorWrites::empty(),
             })],
             compilation_options: Default::default(),
         }),
@@ -1468,6 +1518,53 @@ fn create_portal_mask_pipeline(
                 read_mask: 0xFF,
                 write_mask: 0xFF,
             },
+            bias: wgpu::DepthBiasState::default(),
+        }),
+        multisample: wgpu::MultisampleState::default(),
+        multiview_mask: None,
+        cache: None,
+    })
+}
+
+fn create_portal_border_pipeline(
+    device: &wgpu::Device,
+    layout: &wgpu::PipelineLayout,
+    shader: &wgpu::ShaderModule,
+    format: wgpu::TextureFormat,
+) -> wgpu::RenderPipeline {
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("z-canvas-portal-border-pipeline"),
+        layout: Some(layout),
+        vertex: wgpu::VertexState {
+            module: shader,
+            entry_point: Some("vs_mask"),
+            buffers: &[],
+            compilation_options: Default::default(),
+        },
+        fragment: Some(wgpu::FragmentState {
+            module: shader,
+            entry_point: Some("fs_border"),
+            targets: &[Some(wgpu::ColorTargetState {
+                format,
+                blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                write_mask: wgpu::ColorWrites::ALL,
+            })],
+            compilation_options: Default::default(),
+        }),
+        primitive: wgpu::PrimitiveState {
+            topology: wgpu::PrimitiveTopology::TriangleList,
+            strip_index_format: None,
+            front_face: wgpu::FrontFace::Ccw,
+            cull_mode: None,
+            unclipped_depth: false,
+            polygon_mode: wgpu::PolygonMode::Fill,
+            conservative: false,
+        },
+        depth_stencil: Some(wgpu::DepthStencilState {
+            format: wgpu::TextureFormat::Depth24PlusStencil8,
+            depth_write_enabled: Some(false),
+            depth_compare: Some(wgpu::CompareFunction::GreaterEqual),
+            stencil: wgpu::StencilState::default(),
             bias: wgpu::DepthBiasState::default(),
         }),
         multisample: wgpu::MultisampleState::default(),
